@@ -2,8 +2,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Send } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { maskPhone } from "@/lib/format";
+import EmojiPicker from "@/components/EmojiPicker";
+import QuickReplies from "@/components/leads/QuickReplies";
+import RecordingIndicator from "@/components/RecordingIndicator";
+import { Modal } from "@/components/ui/Modal";
 
 type Reacao = { emoji: string; nome: string | null; em: string };
 
@@ -81,6 +86,21 @@ export default function ChatGrupo({
   const [carregandoAntigas, setCarregandoAntigas] = useState(false);
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [emojiAberto, setEmojiAberto] = useState(false);
+  const [anexo, setAnexo] = useState<File | null>(null);
+  const [gravando, setGravando] = useState(false);
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [streamGravacao, setStreamGravacao] = useState<MediaStream | null>(null);
+  const [podeGravar, setPodeGravar] = useState(false);
+  const [editando, setEditando] = useState<MensagemGrupo | null>(null);
+  const [textoEdicao, setTextoEdicao] = useState("");
+  const [apagando, setApagando] = useState<MensagemGrupo | null>(null);
+  const [acaoMsg, setAcaoMsg] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const arquivoRef = useRef<HTMLInputElement>(null);
+  const gravadorRef = useRef<MediaRecorder | null>(null);
+  const pedacosRef = useRef<Blob[]>([]);
 
   const ultimaAlteracao = useRef<string | null>(null);
   const caixa = useRef<HTMLDivElement>(null);
@@ -189,36 +209,180 @@ export default function ChatGrupo({
     }
   }
 
+  async function buscarNovidades() {
+    const desde = ultimaAlteracao.current ?? new Date(0).toISOString();
+    const r: Resposta = await apiFetch(
+      `/pre-ocupacao/grupos-whatsapp/mensagens?${qsBase()}&alteradasDesde=${encodeURIComponent(desde)}`,
+    );
+    rolarParaFim.current = true;
+    juntar(r.mensagens);
+    marcarAlteracao(r.ultimaAlteracao);
+  }
+
+  useEffect(() => {
+    setPodeGravar(
+      typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof (window as any).MediaRecorder !== "undefined",
+    );
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+    };
+  }, [audioUrl]);
+
+  function pararStream() {
+    streamGravacao?.getTracks().forEach((t) => t.stop());
+    setStreamGravacao(null);
+  }
+
+  async function comecarGravacao() {
+    setErro(null);
+    descartarAudio();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setStreamGravacao(stream);
+      pedacosRef.current = [];
+      const MR = (window as any).MediaRecorder as typeof MediaRecorder;
+      const tipo = ["audio/ogg;codecs=opus", "audio/ogg", "audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((c) => {
+        try {
+          return (MR as any).isTypeSupported?.(c);
+        } catch {
+          return false;
+        }
+      });
+      const rec = tipo ? new MediaRecorder(stream, { mimeType: tipo }) : new MediaRecorder(stream);
+      gravadorRef.current = rec;
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) pedacosRef.current.push(e.data);
+      };
+      rec.onstop = () => {
+        const blob = new Blob(pedacosRef.current, { type: rec.mimeType || "audio/webm" });
+        setAudioBlob(blob);
+        setAudioUrl(URL.createObjectURL(blob));
+        stream.getTracks().forEach((t) => t.stop());
+        setStreamGravacao(null);
+      };
+      rec.start();
+      setGravando(true);
+    } catch (e: any) {
+      setErro(e?.message || "Não foi possível usar o microfone.");
+      pararStream();
+    }
+  }
+
+  function pararGravacao() {
+    try {
+      const rec = gravadorRef.current;
+      if (rec && rec.state !== "inactive") rec.stop();
+    } finally {
+      setGravando(false);
+    }
+  }
+
+  function descartarAudio() {
+    setAudioBlob(null);
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    setAudioUrl(null);
+  }
+
+  function inserirNoTexto(trecho: string) {
+    const el = textareaRef.current;
+    if (!el) {
+      setTexto((t) => t + trecho);
+      return;
+    }
+    const ini = el.selectionStart ?? texto.length;
+    const fim = el.selectionEnd ?? texto.length;
+    const novo = texto.slice(0, ini) + trecho + texto.slice(fim);
+    setTexto(novo);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.selectionStart = el.selectionEnd = ini + trecho.length;
+    });
+  }
+
+  async function enviarArquivo(arquivo: File | Blob, opts: { audio?: boolean; legenda?: string; nome?: string }) {
+    const fd = new FormData();
+    const file =
+      arquivo instanceof File
+        ? arquivo
+        : new File([arquivo], opts.nome || `audio-${Date.now()}.${arquivo.type.includes("ogg") ? "ogg" : arquivo.type.includes("mp4") ? "m4a" : "webm"}`, {
+            type: arquivo.type || "audio/webm",
+          });
+    fd.append("file", file);
+    fd.append("groupJid", groupJid);
+    if (sessionId) fd.append("sessionId", sessionId);
+    if (opts.audio) fd.append("audio", "1");
+    if (opts.legenda) fd.append("legenda", opts.legenda);
+    await apiFetch("/pre-ocupacao/grupos-whatsapp/mensagens/arquivo", { method: "POST", body: fd });
+  }
+
   async function enviar() {
+    if (enviando) return;
     const t = texto.trim();
-    if (!t || enviando) return;
+    if (!t && !anexo && !audioBlob) return;
     setEnviando(true);
     setErro(null);
     try {
-      await apiFetch("/pre-ocupacao/grupos-whatsapp/mensagens", {
-        method: "POST",
-        body: JSON.stringify({ groupJid, sessionId, texto: t }),
-      });
-      setTexto("");
-      // Busca já a mensagem gravada, sem esperar o próximo ciclo.
-      const desde = ultimaAlteracao.current ?? new Date(0).toISOString();
-      const r: Resposta = await apiFetch(
-        `/pre-ocupacao/grupos-whatsapp/mensagens?${qsBase()}&alteradasDesde=${encodeURIComponent(desde)}`,
-      );
-      rolarParaFim.current = true;
-      juntar(r.mensagens);
-      marcarAlteracao(r.ultimaAlteracao);
+      if (audioBlob) {
+        await enviarArquivo(audioBlob, { audio: true });
+        descartarAudio();
+      } else if (anexo) {
+        await enviarArquivo(anexo, { legenda: t || undefined });
+        setAnexo(null);
+        setTexto("");
+      } else {
+        await apiFetch("/pre-ocupacao/grupos-whatsapp/mensagens", {
+          method: "POST",
+          body: JSON.stringify({ groupJid, sessionId, texto: t }),
+        });
+        setTexto("");
+      }
+      await buscarNovidades();
     } catch (e: any) {
       setErro(e?.message ?? "Erro ao enviar");
     } finally {
       setEnviando(false);
+      textareaRef.current?.focus();
+    }
+  }
+
+  async function salvarEdicao() {
+    if (!editando || !textoEdicao.trim()) return;
+    setAcaoMsg(true);
+    try {
+      await apiFetch(`/pre-ocupacao/grupos-whatsapp/mensagens/${editando.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ texto: textoEdicao.trim() }),
+      });
+      setEditando(null);
+      await buscarNovidades();
+    } catch (e: any) {
+      setErro(e?.message ?? "Erro ao editar");
+    } finally {
+      setAcaoMsg(false);
+    }
+  }
+
+  async function confirmarApagar() {
+    if (!apagando) return;
+    setAcaoMsg(true);
+    try {
+      await apiFetch(`/pre-ocupacao/grupos-whatsapp/mensagens/${apagando.id}`, { method: "DELETE" });
+      setApagando(null);
+      await buscarNovidades();
+    } catch (e: any) {
+      setErro(e?.message ?? "Erro ao apagar");
+    } finally {
+      setAcaoMsg(false);
     }
   }
 
   const porId = new Map(mensagens.map((m) => [m.messageId, m]));
 
   return (
-    <div className="flex flex-col rounded-lg border overflow-hidden" style={{ borderColor: "var(--shell-card-border)", height: "calc(100vh - 340px)", minHeight: 420 }}>
+    <div className="flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-lg border" style={{ borderColor: "var(--shell-card-border)" }}>
       <div ref={caixa} onScroll={aoRolar} className="flex-1 overflow-auto px-3 sm:px-6 py-4" style={{ background: "var(--chat-wallpaper)" }}>
         {loading ? (
           <p className="text-sm text-center" style={{ color: "var(--shell-subtext)" }}>Carregando conversa...</p>
@@ -257,7 +421,13 @@ export default function ChatGrupo({
                       </span>
                     </div>
                   )}
-                  <Balao m={m} mostrarNome={!mesmoRemetente} citada={m.quotedMessageId ? porId.get(m.quotedMessageId) : undefined} />
+                  <Balao
+                    m={m}
+                    mostrarNome={!mesmoRemetente}
+                    citada={m.quotedMessageId ? porId.get(m.quotedMessageId) : undefined}
+                    onEditar={podeEnviar && m.fromMe && !m.deletedAt && m.type === "text" ? () => { setEditando(m); setTextoEdicao(m.text ?? ""); } : undefined}
+                    onApagar={podeEnviar && m.fromMe && !m.deletedAt ? () => setApagando(m) : undefined}
+                  />
                 </div>
               );
             })}
@@ -269,29 +439,114 @@ export default function ChatGrupo({
 
       <div className="border-t p-2 sm:p-3" style={{ borderColor: "var(--shell-card-border)", background: "var(--shell-card-bg)" }}>
         {podeEnviar ? (
-          <div className="flex items-end gap-2">
-            <textarea
-              value={texto}
-              onChange={(e) => setTexto(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  enviar();
+          <div className="space-y-2">
+            {gravando && <RecordingIndicator stream={streamGravacao} />}
+            {audioUrl && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2" style={{ borderColor: "var(--shell-card-border)" }}>
+                <audio src={audioUrl} controls className="h-9 max-w-full" />
+                <button onClick={descartarAudio} className="rounded-md border px-2 py-1 text-xs" style={{ borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}>
+                  Descartar
+                </button>
+                <span className="text-xs" style={{ color: "var(--shell-subtext)" }}>Confira o áudio e clique em enviar.</span>
+              </div>
+            )}
+            {anexo && (
+              <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" style={{ borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}>
+                <span>📎</span>
+                <span className="flex-1 truncate">{anexo.name}</span>
+                <span className="text-xs" style={{ color: "var(--shell-subtext)" }}>{(anexo.size / 1024 / 1024).toFixed(1)} MB · o texto vira legenda</span>
+                <button onClick={() => setAnexo(null)} className="text-xs underline" style={{ color: "var(--shell-subtext)" }}>
+                  remover
+                </button>
+              </div>
+            )}
+            <div className="flex items-end gap-2">
+              {gravando ? (
+                <button type="button" onClick={pararGravacao} title="Parar gravação" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border bg-red-50 hover:bg-red-100">
+                  ⏹️
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={comecarGravacao}
+                  disabled={!podeGravar || !!anexo}
+                  title={podeGravar ? "Gravar áudio" : "Seu navegador não grava áudio"}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border disabled:opacity-40"
+                  style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}
+                >
+                  🎤
+                </button>
+              )}
+              <input
+                ref={arquivoRef}
+                type="file"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  e.target.value = "";
+                  if (f && f.size > 50 * 1024 * 1024) {
+                    setErro("Arquivo maior que 50 MB.");
+                    return;
+                  }
+                  descartarAudio();
+                  setAnexo(f);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => arquivoRef.current?.click()}
+                disabled={gravando}
+                title="Anexar foto, vídeo ou arquivo"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border disabled:opacity-40"
+                style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}
+              >
+                📎
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setEmojiAberto((v) => !v)}
+                  title="Emoji"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border"
+                  style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}
+                >
+                  😂
+                </button>
+                {emojiAberto && <EmojiPicker onSelect={(e) => inserirNoTexto(e)} onClose={() => setEmojiAberto(false)} />}
+              </div>
+              <textarea
+                ref={textareaRef}
+                value={texto}
+                onChange={(e) => setTexto(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    enviar();
+                  }
+                }}
+                readOnly={enviando}
+                rows={Math.min(5, Math.max(1, texto.split("\n").length))}
+                placeholder={
+                  gravando
+                    ? "Gravando... (pare para conferir e enviar)"
+                    : anexo
+                      ? "Legenda (opcional)"
+                      : "Mensagem para o grupo (Enter envia, Shift+Enter pula linha)"
                 }
-              }}
-              rows={Math.min(5, Math.max(1, texto.split("\n").length))}
-              placeholder="Mensagem para o grupo (Enter envia, Shift+Enter pula linha)"
-              className="flex-1 resize-none rounded-lg border px-3 py-2 text-sm"
-              style={{ background: "var(--shell-bg)", color: "var(--shell-text)", borderColor: "var(--shell-card-border)" }}
-            />
-            <button
-              onClick={enviar}
-              disabled={enviando || !texto.trim()}
-              className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              style={{ background: "var(--via-teal, #1D9E75)" }}
-            >
-              {enviando ? "Enviando..." : "Enviar"}
-            </button>
+                className="flex-1 resize-none rounded-lg border px-3 py-2 text-sm"
+                style={{ background: "var(--shell-bg)", color: "var(--shell-text)", borderColor: "var(--shell-card-border)" }}
+              />
+              <QuickReplies onInsert={inserirNoTexto} />
+              <button
+                onClick={enviar}
+                disabled={enviando || gravando || (!texto.trim() && !anexo && !audioBlob)}
+                title={enviando ? "Enviando..." : "Enviar"}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-50"
+                style={{ background: "var(--via-teal, #1D9E75)" }}
+              >
+                {enviando ? <span className="text-xs">...</span> : <Send className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
         ) : (
           <p className="text-center text-xs" style={{ color: "var(--shell-subtext)" }}>
@@ -299,11 +554,68 @@ export default function ChatGrupo({
           </p>
         )}
       </div>
+
+      <Modal
+        open={!!editando}
+        onClose={() => setEditando(null)}
+        title="Editar mensagem"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setEditando(null)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}>
+              Cancelar
+            </button>
+            <button onClick={salvarEdicao} disabled={acaoMsg || !textoEdicao.trim()} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: "var(--via-teal, #1D9E75)" }}>
+              {acaoMsg ? "Salvando..." : "Salvar"}
+            </button>
+          </div>
+        }
+      >
+        <textarea
+          value={textoEdicao}
+          onChange={(e) => setTextoEdicao(e.target.value)}
+          rows={4}
+          className="w-full rounded-lg border px-3 py-2 text-sm"
+          style={{ background: "var(--shell-bg)", color: "var(--shell-text)", borderColor: "var(--shell-card-border)" }}
+        />
+        <p className="mt-2 text-xs" style={{ color: "var(--shell-subtext)" }}>A mensagem muda no WhatsApp de todo mundo do grupo e aparece como "editada".</p>
+      </Modal>
+
+      <Modal
+        open={!!apagando}
+        onClose={() => setApagando(null)}
+        title="Apagar para todos?"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setApagando(null)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}>
+              Cancelar
+            </button>
+            <button onClick={confirmarApagar} disabled={acaoMsg} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              {acaoMsg ? "Apagando..." : "Apagar para todos"}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm" style={{ color: "var(--shell-text)" }}>
+          A mensagem some do WhatsApp de todo mundo do grupo e fica como &quot;Mensagem apagada&quot;. Não dá para desfazer.
+        </p>
+      </Modal>
     </div>
   );
 }
 
-function Balao({ m, mostrarNome, citada }: { m: MensagemGrupo; mostrarNome: boolean; citada?: MensagemGrupo }) {
+function Balao({
+  m,
+  mostrarNome,
+  citada,
+  onEditar,
+  onApagar,
+}: {
+  m: MensagemGrupo;
+  mostrarNome: boolean;
+  citada?: MensagemGrupo;
+  onEditar?: () => void;
+  onApagar?: () => void;
+}) {
   const nome = nomeRemetente(m);
   const cor = corDoNome(m.senderPhone ?? m.senderName ?? "x");
   const reacoes = Object.values(m.reactions ?? {});
@@ -312,7 +624,21 @@ function Balao({ m, mostrarNome, citada }: { m: MensagemGrupo; mostrarNome: bool
 
   return (
     <div className={`flex ${m.fromMe ? "justify-end" : "justify-start"} ${mostrarNome ? "mt-2" : "mt-0.5"} ${reacoes.length ? "mb-3" : ""}`}>
-      <div className="relative max-w-[85%] sm:max-w-[70%]">
+      <div className="group/balao relative max-w-[85%] sm:max-w-[70%]">
+        {(onEditar || onApagar) && (
+          <div className="absolute -left-16 top-1 hidden gap-1 group-hover/balao:flex">
+            {onEditar && (
+              <button onClick={onEditar} title="Editar" className="rounded-full border px-1.5 text-xs shadow-sm" style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}>
+                ✏️
+              </button>
+            )}
+            {onApagar && (
+              <button onClick={onApagar} title="Apagar para todos" className="rounded-full border px-1.5 text-xs shadow-sm" style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}>
+                🗑️
+              </button>
+            )}
+          </div>
+        )}
         <div
           className={`rounded-lg px-2.5 py-1.5 text-sm shadow-sm ${m.fromMe ? "bg-emerald-100 text-emerald-950" : ""}`}
           style={m.fromMe ? undefined : { background: "var(--shell-card-bg)", color: "var(--shell-text)" }}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import { Card, CardBody } from "@/components/ui/Card";
@@ -70,6 +70,7 @@ export default function GruposWhatsappPage() {
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [painel, setPainel] = useState<"conversa" | "membros">("conversa");
   const podeLancar = usePodeLancar();
+  const areaChatRef = useRef<HTMLDivElement>(null);
   const [busca, setBusca] = useState("");
 
   useEffect(() => {
@@ -202,15 +203,19 @@ export default function GruposWhatsappPage() {
             </div>
 
             {aba === "grupos" && (
-              <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-                <div className="space-y-2">
+              <div ref={areaChatRef} className="grid scroll-mt-4 gap-4 lg:grid-cols-[320px_1fr] lg:h-[calc(100vh-96px)] lg:min-h-[520px]">
+                <div className="space-y-2 overflow-y-auto pr-1 max-h-[50vh] lg:max-h-none lg:h-full">
                   {dados.grupos.length === 0 && (
                     <p className="text-sm" style={{ color: "var(--shell-subtext)" }}>Este número não participa de nenhum grupo.</p>
                   )}
                   {dados.grupos.map((g) => (
                     <button
                       key={g.id}
-                      onClick={() => setAberto(g.id)}
+                      onClick={() => {
+                        setAberto(g.id);
+                        // Leva a conversa para ocupar a tela; a lista rola por dentro.
+                        areaChatRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
                       className="w-full text-left rounded-lg border px-4 py-3 transition-colors"
                       style={{
                         background: aberto === g.id ? "var(--brand-accent-muted)" : "var(--shell-card-bg)",
@@ -229,8 +234,8 @@ export default function GruposWhatsappPage() {
                   ))}
                 </div>
 
-                <Card>
-                  <CardBody>
+                <Card className="flex min-h-0 flex-col lg:h-full">
+                  <CardBody className="flex min-h-0 flex-1 flex-col">
                     {!grupoAberto ? (
                       <p className="text-sm" style={{ color: "var(--shell-subtext)" }}>Escolha um grupo para abrir a conversa.</p>
                     ) : (
@@ -296,7 +301,7 @@ export default function GruposWhatsappPage() {
                         {grupoAberto.descricao && (
                           <p className="text-xs mb-3 whitespace-pre-line" style={{ color: "var(--shell-subtext)" }}>{grupoAberto.descricao}</p>
                         )}
-                        <ul className="divide-y" style={{ borderColor: "var(--shell-card-border)" }}>
+                        <ul className="divide-y min-h-0 flex-1 overflow-y-auto" style={{ borderColor: "var(--shell-card-border)" }}>
                           {grupoAberto.membros
                             .filter((m) =>
                               filtro === "familias" ? !!m.familia : filtro === "nao-identificados" ? !m.familia && !m.souEu : true,

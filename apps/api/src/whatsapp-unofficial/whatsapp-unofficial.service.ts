@@ -2370,11 +2370,18 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     }
   }
 
-  /** Envia texto num grupo pelo CRM e já grava no chat do grupo. */
-  async sendGroupText(
+  /**
+   * Envia texto, áudio, foto, vídeo ou arquivo num grupo pelo CRM e já grava no
+   * chat do grupo (antes do envio — o eco do WhatsApp chega rápido e não pode duplicar).
+   */
+  async sendGroupMessage(
     sessionId: string,
     groupJid: string,
-    text: string,
+    content:
+      | { kind: 'text'; text: string }
+      | { kind: 'audio'; buffer: Buffer; mimetype: string }
+      | { kind: 'image' | 'video'; buffer: Buffer; mimetype: string; caption?: string }
+      | { kind: 'document'; buffer: Buffer; mimetype: string; fileName: string; caption?: string },
     enviadoPor: { userId: string; nome: string | null },
   ) {
     if (!groupJid.endsWith('@g.us')) throw new BadRequestException('Grupo inválido.');
@@ -2386,9 +2393,29 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     });
     if (!session) throw new BadRequestException('Sessão não encontrada.');
 
+    // Cópia da mídia para o chat do CRM poder mostrar (o WhatsApp guarda criptografado).
+    let mediaUrl: string | null = null;
+    if (content.kind !== 'text') {
+      const resourceType = content.kind === 'image' ? 'image' : content.kind === 'document' ? 'raw' : 'video';
+      const folder = content.kind === 'audio' ? 'via-crm/whatsapp-light/audio' : 'via-crm/whatsapp-light/files';
+      const extra: Record<string, any> = {};
+      if (content.kind === 'document') extra.public_id = `${Date.now()}-${content.fileName.replace(/[^\w.\-]+/g, '_')}`;
+      if (content.kind === 'audio') extra.format = 'm4a';
+      mediaUrl = await new Promise<string>((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+          { folder, resource_type: resourceType, type: 'upload', access_mode: 'public', ...extra },
+          (err, result) => (err || !result ? reject(err) : resolve(result.secure_url)),
+        );
+        Readable.from(content.buffer).pipe(stream);
+      }).catch((e) => {
+        logger.warn(`Falha ao copiar mídia de grupo para o Cloudinary: ${e?.message}`);
+        return null as any;
+      });
+    }
+
     const messageId = generateMessageID();
     this.rememberSentByCrm(messageId);
-    // Grava antes de enviar: o eco do WhatsApp chega rápido e não pode duplicar.
+    const caption = 'caption' in content ? content.caption?.trim() || null : null;
     const row = await this.prisma.waGroupMessage.create({
       data: {
         tenantId: session.tenantId,
@@ -2397,21 +2424,55 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
         messageId,
         fromMe: true,
         senderPhone: session.phoneNumber ? digitsOnly(session.phoneNumber) : null,
-        type: 'text',
-        text,
+        type: content.kind,
+        text: content.kind === 'text' ? content.text : caption,
+        mediaUrl,
+        mimeType: content.kind === 'text' ? null : content.mimetype,
+        fileName: content.kind === 'document' ? content.fileName : null,
         sentByUserId: enviadoPor.userId,
         sentByName: enviadoPor.nome,
         timestamp: new Date(),
       },
     });
+
+    let payload: any;
+    if (content.kind === 'text') payload = { text: content.text };
+    else if (content.kind === 'audio') payload = { audio: content.buffer, ptt: false, mimetype: content.mimetype };
+    else if (content.kind === 'image') payload = { image: content.buffer, caption: caption ?? undefined };
+    else if (content.kind === 'video') payload = { video: content.buffer, caption: caption ?? undefined };
+    else payload = { document: content.buffer, fileName: 'fileName' in content ? content.fileName : 'arquivo', mimetype: content.mimetype, caption: caption ?? undefined };
+
     try {
-      await socket.sendMessage(groupJid, { text }, { messageId });
+      await socket.sendMessage(groupJid, payload, { messageId });
     } catch (e: any) {
       await this.prisma.waGroupMessage.delete({ where: { id: row.id } }).catch(() => undefined);
       throw new BadRequestException(`Não foi possível enviar ao grupo: ${e?.message ?? 'erro desconhecido'}`);
     }
-    logger.log(`➡️ Texto enviado ao grupo ${groupJid} sessão=${sessionId} msgId=${messageId}`);
+    logger.log(`➡️ ${content.kind} enviado ao grupo ${groupJid} sessão=${sessionId} msgId=${messageId}`);
     return row;
+  }
+
+  /** Edita ou apaga (para todos) uma mensagem que o CRM/este número mandou no grupo. */
+  async changeGroupMessage(
+    tenantId: string,
+    rowId: string,
+    action: { kind: 'edit'; text: string } | { kind: 'delete' },
+  ) {
+    const row = await this.prisma.waGroupMessage.findFirst({ where: { id: rowId, tenantId } });
+    if (!row) throw new BadRequestException('Mensagem não encontrada.');
+    if (!row.fromMe) throw new BadRequestException('Só dá para editar ou apagar mensagens enviadas por este número.');
+    if (row.deletedAt) throw new BadRequestException('Mensagem já apagada.');
+    if (action.kind === 'edit' && row.type !== 'text') throw new BadRequestException('Só mensagens de texto podem ser editadas.');
+    const socket = this.sockets.get(row.sessionId);
+    if (!socket) throw new BadRequestException('WhatsApp Light não está conectado — reconecte o número e tente novamente');
+
+    const key = { remoteJid: row.groupJid, fromMe: true, id: row.messageId };
+    if (action.kind === 'edit') {
+      await socket.sendMessage(row.groupJid, { edit: key, text: action.text } as any);
+      return this.prisma.waGroupMessage.update({ where: { id: row.id }, data: { text: action.text, editedAt: new Date() } });
+    }
+    await socket.sendMessage(row.groupJid, { delete: key } as any);
+    return this.prisma.waGroupMessage.update({ where: { id: row.id }, data: { deletedAt: new Date() } });
   }
 
   private toJid(phone: string): string {

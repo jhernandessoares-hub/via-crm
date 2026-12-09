@@ -3,7 +3,10 @@ import { ModuleRef } from '@nestjs/core';
 import { Logger } from '../logger';
 import { PrismaService } from '../prisma/prisma.service';
 import { FamiliasService } from './familias.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditAction, AuditService } from '../audit/audit.service';
+import { MessagingService } from '../messaging/messaging.service';
+
+type UsuarioGrupo = { id: string; tenantId: string; role?: string; nome?: string | null; apelido?: string | null };
 import type { WhatsappUnofficialService } from '../whatsapp-unofficial/whatsapp-unofficial.service';
 import { chaveTelefone, cruzarGruposComFamilias, PessoaFamilia } from './grupos-whatsapp.util';
 
@@ -20,6 +23,7 @@ export class GruposWhatsappService {
     private readonly moduleRef: ModuleRef,
     private readonly familias: FamiliasService,
     private readonly audit: AuditService,
+    private readonly messaging: MessagingService,
   ) {}
 
   /** Mesmo motivo do `AtividadesService`: evita puxar o Baileys (ESM) no Jest. */
@@ -224,28 +228,80 @@ export class GruposWhatsappService {
     };
   }
 
-  async enviar(
-    user: { id: string; tenantId: string; role?: string; nome?: string | null; apelido?: string | null },
-    body: { sessionId?: string; groupJid: string; texto: string },
-  ) {
+  private remetente(user: { id: string; nome?: string | null; apelido?: string | null }) {
+    return { userId: user.id, nome: user.apelido || user.nome || null };
+  }
+
+  private bloquearConsulta(user: { role?: string }) {
     if (user.role === 'PARTNER') throw new ForbiddenException('Seu perfil só pode consultar os grupos.');
+  }
+
+  private async auditar(user: { id: string; tenantId: string }, action: AuditAction, rowId: string, metadata: Record<string, any>) {
+    await this.audit.log({ tenantId: user.tenantId, userId: user.id, action, resourceType: 'WaGroupMessage', resourceId: rowId, metadata });
+  }
+
+  async enviar(user: UsuarioGrupo, body: { sessionId?: string; groupJid: string; texto: string }) {
+    this.bloquearConsulta(user);
     const texto = String(body.texto ?? '').trim();
     if (!texto) throw new BadRequestException('Escreva a mensagem.');
     if (texto.length > 4000) throw new BadRequestException('Mensagem muito longa (máximo 4.000 caracteres).');
     const sessionId = await this.sessaoConectada(user.tenantId, body.sessionId);
     const unofficial = await this.getUnofficialService();
-    const row = await unofficial.sendGroupText(sessionId, body.groupJid, texto, {
-      userId: user.id,
-      nome: user.apelido || user.nome || null,
-    });
-    await this.audit.log({
-      tenantId: user.tenantId,
-      userId: user.id,
-      action: 'PRE_OCUPACAO_GRUPO_ENVIAR_MENSAGEM',
-      resourceType: 'WaGroupMessage',
-      resourceId: row.id,
-      metadata: { groupJid: body.groupJid },
-    });
+    const row = await unofficial.sendGroupMessage(sessionId, body.groupJid, { kind: 'text', text: texto }, this.remetente(user));
+    await this.auditar(user, 'PRE_OCUPACAO_GRUPO_ENVIAR_MENSAGEM', row.id, { groupJid: body.groupJid, tipo: 'text' });
+    return { id: row.id };
+  }
+
+  /** Áudio gravado na tela, foto, vídeo ou arquivo. Áudio vai como AAC (o ogg/opus de voz não baixava). */
+  async enviarArquivo(
+    user: UsuarioGrupo,
+    body: { sessionId?: string; groupJid: string; legenda?: string; audio?: string },
+    file: { buffer: Buffer; mimetype?: string; originalname?: string; size?: number } | undefined,
+  ) {
+    this.bloquearConsulta(user);
+    if (!file?.buffer?.length) throw new BadRequestException('Arquivo não enviado.');
+    const sessionId = await this.sessaoConectada(user.tenantId, body.sessionId);
+    const unofficial = await this.getUnofficialService();
+    const mime = String(file.mimetype || 'application/octet-stream').toLowerCase();
+    const nome = String(file.originalname || 'arquivo').trim() || 'arquivo';
+    const legenda = String(body.legenda ?? '').trim().slice(0, 1000) || undefined;
+    const remetente = this.remetente(user);
+
+    let row;
+    if (body.audio === '1' || mime.startsWith('audio/')) {
+      const m4a = await this.messaging.convertToAacM4a(file.buffer);
+      row = await unofficial.sendGroupMessage(sessionId, body.groupJid, { kind: 'audio', buffer: m4a, mimetype: 'audio/mp4' }, remetente);
+    } else if (mime.startsWith('image/') && !mime.includes('svg')) {
+      row = await unofficial.sendGroupMessage(sessionId, body.groupJid, { kind: 'image', buffer: file.buffer, mimetype: mime, caption: legenda }, remetente);
+    } else if (mime.startsWith('video/')) {
+      row = await unofficial.sendGroupMessage(sessionId, body.groupJid, { kind: 'video', buffer: file.buffer, mimetype: mime, caption: legenda }, remetente);
+    } else {
+      row = await unofficial.sendGroupMessage(
+        sessionId,
+        body.groupJid,
+        { kind: 'document', buffer: file.buffer, mimetype: mime, fileName: nome, caption: legenda },
+        remetente,
+      );
+    }
+    await this.auditar(user, 'PRE_OCUPACAO_GRUPO_ENVIAR_MENSAGEM', row.id, { groupJid: body.groupJid, tipo: row.type });
+    return { id: row.id };
+  }
+
+  async editar(user: UsuarioGrupo, id: string, texto: string) {
+    this.bloquearConsulta(user);
+    const t = String(texto ?? '').trim();
+    if (!t) throw new BadRequestException('Escreva a mensagem.');
+    const unofficial = await this.getUnofficialService();
+    const row = await unofficial.changeGroupMessage(user.tenantId, id, { kind: 'edit', text: t });
+    await this.auditar(user, 'PRE_OCUPACAO_GRUPO_EDITAR_MENSAGEM', row.id, { groupJid: row.groupJid });
+    return { id: row.id };
+  }
+
+  async apagar(user: UsuarioGrupo, id: string) {
+    this.bloquearConsulta(user);
+    const unofficial = await this.getUnofficialService();
+    const row = await unofficial.changeGroupMessage(user.tenantId, id, { kind: 'delete' });
+    await this.auditar(user, 'PRE_OCUPACAO_GRUPO_APAGAR_MENSAGEM', row.id, { groupJid: row.groupJid });
     return { id: row.id };
   }
 }
