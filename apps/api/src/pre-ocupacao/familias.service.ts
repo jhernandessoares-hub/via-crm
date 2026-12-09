@@ -123,7 +123,7 @@ export class FamiliasService {
    * pode ter mais de uma unidade (ex: histórico de troca) — prioriza VENDIDO >
    * RESERVADO > PROPOSTA > demais status.
    */
-  private async buscarUnidadesPorLead(tenantId: string, leadIds: string[]) {
+  async buscarUnidadesPorLead(tenantId: string, leadIds: string[]) {
     const unidades = leadIds.length
       ? await this.prisma.developmentUnit.findMany({
           where: { tenantId, leadId: { in: leadIds }, ativo: true },

@@ -38,6 +38,23 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 // Contexto de uma importação de histórico em andamento (por sessão).
 // O handler `messaging-history.set` só persiste mensagens quando há um contexto ativo,
 // atribuindo cada mensagem ao lead dono do `remoteJid` e deduplicando por `key.id`.
+export interface WaGroupMember {
+  jid: string;
+  telefone: string | null;
+  nomeWhatsapp: string | null;
+  admin: boolean;
+  souEu: boolean;
+}
+
+export interface WaGroupInfo {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  somenteAdminsFalam: boolean;
+  souAdmin: boolean;
+  membros: WaGroupMember[];
+}
+
 interface HistoryImportCtx {
   tenantId: string;
   jidToLead: Map<string, { leadId: string; knownKeyIds: Set<string> }>;
@@ -2151,6 +2168,79 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     }
 
     return results;
+  }
+
+  // ── Grupos (somente leitura) ──────────────────────────────────────────────
+
+  /**
+   * Grupos em que o número da sessão participa, com os membros e o telefone de
+   * cada um. Membro com LID sem telefone conhecido volta com `telefone: null`.
+   * Só lê — não altera nada no WhatsApp.
+   */
+  async listGroups(sessionId: string): Promise<WaGroupInfo[]> {
+    const socket = this.sockets.get(sessionId);
+    if (!socket) throw new BadRequestException('WhatsApp Light não está conectado — reconecte o número e tente novamente');
+
+    const meuTelefone = digitsOnly(socket.user?.id?.split('@')[0].split(':')[0] ?? '');
+    const meuLid = lidFromJid(socket.user?.lid ?? null);
+
+    const all = await socket.groupFetchAllParticipating();
+
+    // LID → telefone: memória, mapa ao vivo do socket e, por último, o que está salvo
+    // no banco (lido UMA vez — o authStateJson é grande, não dá pra ler por membro).
+    let salvo: { persisted: Record<string, string>; keys: Record<string, any> } | null = null;
+    const telefoneDoLid = async (lid: string): Promise<string | null> => {
+      const mem = this.lidToPhone.get(sessionId)?.get(lid);
+      if (mem) return mem;
+      try {
+        const pnJid: string | null | undefined = await (socket as any).signalRepository?.lidMapping?.getPNForLID(`${lid}@lid`);
+        const live = phoneFromJid(pnJid ?? undefined);
+        if (live) { this.rememberLidPhone(sessionId, lid, live); return live; }
+      } catch { /* segue para o banco */ }
+      if (!salvo) {
+        const row = await this.prisma.whatsappUnofficialSession.findUnique({
+          where: { id: sessionId },
+          select: { authStateJson: true, lidPhoneMapJson: true },
+        });
+        salvo = {
+          persisted: (row?.lidPhoneMapJson as Record<string, string> | null) ?? {},
+          keys: ((row?.authStateJson as any)?.keys ?? {}) as Record<string, any>,
+        };
+      }
+      const fromMap = salvo.persisted[lid];
+      if (fromMap) return fromMap;
+      const pnUser = salvo.keys[`lid-mapping-${lid}_reverse`];
+      return typeof pnUser === 'string' && pnUser ? digitsOnly(pnUser) || null : null;
+    };
+
+    const grupos: WaGroupInfo[] = [];
+    for (const g of Object.values(all)) {
+      if (g.isCommunity || g.isCommunityAnnounce) continue;
+      const membros: WaGroupMember[] = [];
+      for (const p of g.participants ?? []) {
+        const lid = lidFromJid(p.lid ?? null) ?? lidFromJid(p.id);
+        let telefone = phoneFromJid(p.phoneNumber) ?? phoneFromJid(p.id);
+        if (!telefone && lid) telefone = await telefoneDoLid(lid);
+        const souEu = (!!telefone && telefone === meuTelefone) || (!!lid && lid === meuLid);
+        membros.push({
+          jid: p.id,
+          telefone,
+          nomeWhatsapp: p.notify ?? p.name ?? null,
+          admin: p.admin === 'admin' || p.admin === 'superadmin',
+          souEu,
+        });
+      }
+      grupos.push({
+        id: g.id,
+        nome: g.subject,
+        descricao: g.desc ?? null,
+        somenteAdminsFalam: !!g.announce,
+        souAdmin: membros.some((m) => m.souEu && m.admin),
+        membros,
+      });
+    }
+    grupos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+    return grupos;
   }
 
   private toJid(phone: string): string {
