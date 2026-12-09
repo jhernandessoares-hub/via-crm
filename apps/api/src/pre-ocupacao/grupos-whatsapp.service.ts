@@ -1,10 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Logger } from '../logger';
 import { PrismaService } from '../prisma/prisma.service';
 import { FamiliasService } from './familias.service';
+import { AuditService } from '../audit/audit.service';
 import type { WhatsappUnofficialService } from '../whatsapp-unofficial/whatsapp-unofficial.service';
-import { cruzarGruposComFamilias, PessoaFamilia } from './grupos-whatsapp.util';
+import { chaveTelefone, cruzarGruposComFamilias, PessoaFamilia } from './grupos-whatsapp.util';
 
 /**
  * Grupos de WhatsApp das famílias (G1–G6 na SP9), lidos pelo WhatsApp Light
@@ -18,6 +19,7 @@ export class GruposWhatsappService {
     private readonly prisma: PrismaService,
     private readonly moduleRef: ModuleRef,
     private readonly familias: FamiliasService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Mesmo motivo do `AtividadesService`: evita puxar o Baileys (ESM) no Jest. */
@@ -42,36 +44,7 @@ export class GruposWhatsappService {
     const unofficial = await this.getUnofficialService();
     const gruposWa = await unofficial.listGroups(sessao.id);
 
-    const familias = await this.prisma.preOcupacaoFamilia.findMany({
-      where: { tenantId, status: { not: 'INATIVA' } },
-      select: {
-        id: true,
-        numero: true,
-        status: true,
-        leadId: true,
-        lead: {
-          select: {
-            numero: true,
-            nome: true,
-            nomeCorreto: true,
-            telefone: true,
-            participantes: { select: { nome: true, telefone: true, classificacao: true } },
-          },
-        },
-      },
-      orderBy: { numero: 'asc' },
-    });
-
-    const pessoas: PessoaFamilia[] = [];
-    for (const f of familias) {
-      const titular = f.lead.nomeCorreto ?? f.lead.nome;
-      if (f.lead.telefone) pessoas.push({ familiaId: f.id, nomePessoa: titular, telefone: f.lead.telefone });
-      for (const p of f.lead.participantes) {
-        if (!p.telefone) continue;
-        const rotulo = p.classificacao ? `${p.nome} (${p.classificacao.toLowerCase()})` : p.nome;
-        pessoas.push({ familiaId: f.id, nomePessoa: rotulo, telefone: p.telefone });
-      }
-    }
+    const { familias, pessoas } = await this.carregarFamilias(tenantId);
 
     const { grupos, gruposPorFamilia } = cruzarGruposComFamilias(gruposWa, pessoas);
     const unidadePorLead = await this.familias.buscarUnidadesPorLead(tenantId, familias.map((f) => f.leadId));
@@ -125,5 +98,154 @@ export class GruposWhatsappService {
         .filter((f) => (gruposPorFamilia.get(f.id)?.length ?? 0) > 1)
         .map((f) => ({ ...resumoFamilia(f), grupos: gruposPorFamilia.get(f.id)!.map((id) => nomeGrupo.get(id) ?? id) })),
     };
+  }
+
+  /** Famílias (não inativas) e todos os telefones do cadastro de cada uma. */
+  private async carregarFamilias(tenantId: string) {
+    const familias = await this.prisma.preOcupacaoFamilia.findMany({
+      where: { tenantId, status: { not: 'INATIVA' } },
+      select: {
+        id: true,
+        numero: true,
+        status: true,
+        leadId: true,
+        lead: {
+          select: {
+            numero: true,
+            nome: true,
+            nomeCorreto: true,
+            telefone: true,
+            participantes: { select: { nome: true, telefone: true, classificacao: true } },
+          },
+        },
+      },
+      orderBy: { numero: 'asc' },
+    });
+
+    const pessoas: PessoaFamilia[] = [];
+    for (const f of familias) {
+      const titular = f.lead.nomeCorreto ?? f.lead.nome;
+      if (f.lead.telefone) pessoas.push({ familiaId: f.id, nomePessoa: titular, telefone: f.lead.telefone });
+      for (const p of f.lead.participantes) {
+        if (!p.telefone) continue;
+        const rotulo = p.classificacao ? `${p.nome} (${p.classificacao.toLowerCase()})` : p.nome;
+        pessoas.push({ familiaId: f.id, nomePessoa: rotulo, telefone: p.telefone });
+      }
+    }
+    return { familias, pessoas };
+  }
+
+  /** Sessão conectada a usar: a pedida (se conectada) ou a primeira conectada do tenant. */
+  private async sessaoConectada(tenantId: string, sessionId?: string) {
+    const s = await this.prisma.whatsappUnofficialSession.findFirst({
+      where: { tenantId, status: 'CONNECTED', ...(sessionId ? { id: sessionId } : {}) },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (!s) throw new BadRequestException('Nenhum WhatsApp Light conectado.');
+    return s.id;
+  }
+
+  /**
+   * Mensagens de um grupo para a tela de chat.
+   * - sem filtro: as 100 mais recentes;
+   * - `antes` (ISO): 100 anteriores a essa data (rolar para cima);
+   * - `alteradasDesde` (ISO): novas ou alteradas (reação/edição/apagada) — atualização automática.
+   */
+  async mensagens(
+    tenantId: string,
+    groupJid: string,
+    opts: { sessionId?: string; antes?: string; alteradasDesde?: string },
+  ) {
+    if (!groupJid?.endsWith('@g.us')) throw new BadRequestException('Grupo inválido.');
+    const sessionId = await this.sessaoConectada(tenantId, opts.sessionId);
+    const base = { tenantId, sessionId, groupJid };
+    const LIMITE = 100;
+
+    let rows: Awaited<ReturnType<typeof this.prisma.waGroupMessage.findMany>>;
+    if (opts.alteradasDesde) {
+      rows = await this.prisma.waGroupMessage.findMany({
+        where: { ...base, atualizadoEm: { gt: new Date(opts.alteradasDesde) } },
+        orderBy: { timestamp: 'asc' },
+        take: 500,
+      });
+    } else {
+      rows = await this.prisma.waGroupMessage.findMany({
+        where: { ...base, ...(opts.antes ? { timestamp: { lt: new Date(opts.antes) } } : {}) },
+        orderBy: { timestamp: 'desc' },
+        take: LIMITE,
+      });
+      rows.reverse();
+    }
+
+    const { familias, pessoas } = await this.carregarFamilias(tenantId);
+    const numeroFamilia = new Map(familias.map((f) => [f.id, f.numero]));
+    const porChave = new Map<string, PessoaFamilia>();
+    for (const p of pessoas) {
+      const k = chaveTelefone(p.telefone);
+      if (k && !porChave.has(k)) porChave.set(k, p);
+    }
+    const quem = (telefone: string | null) => {
+      const k = chaveTelefone(telefone);
+      const p = k ? porChave.get(k) : undefined;
+      return p ? { familiaId: p.familiaId, familiaNumero: numeroFamilia.get(p.familiaId) ?? null, nome: p.nomePessoa } : null;
+    };
+
+    const ultimaAlteracao = rows.reduce<Date | null>(
+      (max, r) => (!max || r.atualizadoEm > max ? r.atualizadoEm : max),
+      null,
+    );
+
+    return {
+      sessionId,
+      temMaisAntigas: !opts.alteradasDesde && rows.length === LIMITE,
+      ultimaAlteracao: ultimaAlteracao?.toISOString() ?? null,
+      mensagens: rows.map((r) => ({
+        id: r.id,
+        messageId: r.messageId,
+        fromMe: r.fromMe,
+        senderPhone: r.senderPhone,
+        senderName: r.senderName,
+        familia: r.fromMe ? null : quem(r.senderPhone),
+        type: r.type,
+        text: r.deletedAt ? null : r.text,
+        mediaUrl: r.deletedAt ? null : r.mediaUrl,
+        mimeType: r.mimeType,
+        fileName: r.fileName,
+        quotedMessageId: r.quotedMessageId,
+        quotedText: r.quotedText,
+        quotedSender: r.quotedSender,
+        reactions: r.reactions,
+        editedAt: r.editedAt,
+        deletedAt: r.deletedAt,
+        sentByName: r.sentByName,
+        timestamp: r.timestamp,
+      })),
+    };
+  }
+
+  async enviar(
+    user: { id: string; tenantId: string; role?: string; nome?: string | null; apelido?: string | null },
+    body: { sessionId?: string; groupJid: string; texto: string },
+  ) {
+    if (user.role === 'PARTNER') throw new ForbiddenException('Seu perfil só pode consultar os grupos.');
+    const texto = String(body.texto ?? '').trim();
+    if (!texto) throw new BadRequestException('Escreva a mensagem.');
+    if (texto.length > 4000) throw new BadRequestException('Mensagem muito longa (máximo 4.000 caracteres).');
+    const sessionId = await this.sessaoConectada(user.tenantId, body.sessionId);
+    const unofficial = await this.getUnofficialService();
+    const row = await unofficial.sendGroupText(sessionId, body.groupJid, texto, {
+      userId: user.id,
+      nome: user.apelido || user.nome || null,
+    });
+    await this.audit.log({
+      tenantId: user.tenantId,
+      userId: user.id,
+      action: 'PRE_OCUPACAO_GRUPO_ENVIAR_MENSAGEM',
+      resourceType: 'WaGroupMessage',
+      resourceId: row.id,
+      metadata: { groupJid: body.groupJid },
+    });
+    return { id: row.id };
   }
 }

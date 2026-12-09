@@ -899,6 +899,14 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
           seen.add(dedupKey);
         }
 
+        // Grupo nunca vira lead: vai só para o chat dos grupos (WaGroupMessage).
+        if (msg.key?.remoteJid?.endsWith('@g.us')) {
+          await this.handleGroupMessage(sessionId, msg).catch((e) =>
+            logger.error(`Erro ao processar mensagem de grupo sessão=${sessionId}: ${e?.message}`),
+          );
+          continue;
+        }
+
         if (msg.key.fromMe) {
           const msgId = msg.key.id;
           if (msgId && this.recentlySentByCrm.has(msgId)) {
@@ -2241,6 +2249,169 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     }
     grupos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
     return grupos;
+  }
+
+  // ── Chat dos grupos ───────────────────────────────────────────────────────
+
+  /** Mensagem, reação, edição ou "apagar para todos" vinda de um grupo. */
+  private async handleGroupMessage(sessionId: string, msg: any) {
+    const groupJid: string = msg.key?.remoteJid ?? '';
+    const messageId: string | undefined = msg.key?.id;
+    if (!groupJid || !messageId || !msg.message) return;
+
+    const inner = unwrapBaileysMessage(msg.message);
+    const fromMe = !!msg.key.fromMe;
+    const participant: string | null = msg.key.participant ?? null;
+    const reactorKey = fromMe ? 'eu' : (msg.key.participantAlt ?? participant ?? 'desconhecido');
+
+    // Reação: guarda no mapa de reações da mensagem alvo (texto vazio = removeu a reação).
+    if (inner.reactionMessage) {
+      const r = inner.reactionMessage;
+      const targetId: string | undefined = r.key?.id;
+      if (!targetId) return;
+      const target = await this.prisma.waGroupMessage.findUnique({
+        where: { sessionId_messageId: { sessionId, messageId: targetId } },
+        select: { id: true, reactions: true },
+      });
+      if (!target) return;
+      const map = { ...((target.reactions as Record<string, any> | null) ?? {}) };
+      if (!r.text) delete map[reactorKey];
+      else map[reactorKey] = { emoji: r.text, nome: fromMe ? 'Você' : (msg.pushName ?? null), em: new Date().toISOString() };
+      await this.prisma.waGroupMessage.update({ where: { id: target.id }, data: { reactions: map } });
+      return;
+    }
+
+    const editOrRevoke = extractEditOrRevoke(msg.message);
+    if (editOrRevoke) {
+      await this.prisma.waGroupMessage.updateMany({
+        where: { sessionId, messageId: editOrRevoke.targetId },
+        data:
+          editOrRevoke.kind === 'edit'
+            ? { text: editOrRevoke.text, editedAt: new Date() }
+            : { deletedAt: new Date() },
+      });
+      return;
+    }
+
+    const { type, text } = extractBaileysText(msg.message);
+    if (type === 'system' || inner.pollUpdateMessage) return;
+
+    // Eco de envio feito pelo CRM (já gravado no envio) ou mensagem repetida no backlog.
+    const exists = await this.prisma.waGroupMessage.findUnique({
+      where: { sessionId_messageId: { sessionId, messageId } },
+      select: { id: true },
+    });
+    if (exists) return;
+
+    const session = await this.prisma.whatsappUnofficialSession.findUnique({
+      where: { id: sessionId },
+      select: { tenantId: true, phoneNumber: true },
+    });
+    if (!session) return;
+
+    let senderPhone: string | null = null;
+    if (fromMe) {
+      senderPhone = session.phoneNumber ? digitsOnly(session.phoneNumber) : null;
+    } else {
+      senderPhone = phoneFromJid(msg.key.participantAlt) ?? phoneFromJid(participant);
+      const lid = lidFromJid(participant);
+      if (!senderPhone && lid) senderPhone = await this.resolveLidPhone(sessionId, lid, msg);
+    }
+
+    let mediaUrl: string | null = null;
+    let mimeType: string | null = null;
+    let fileName: string | null = null;
+    let finalText: string | null = text;
+    if (type === 'image' || type === 'video' || type === 'document' || type === 'sticker') {
+      const media = await this.processMediaInbound(msg, type);
+      mediaUrl = media.mediaUrl;
+      mimeType = media.mimeType;
+      fileName = media.filename;
+      if (/^\[(IMAGEM|VÍDEO|STICKER)\]$/.test(text)) finalText = null;
+    } else if (type === 'audio') {
+      const audio = await this.processAudioInbound(msg, inner.audioMessage?.mimetype ?? 'audio/ogg');
+      mediaUrl = audio.mediaUrl;
+      mimeType = audio.mimeType;
+      finalText = audio.transcription;
+    }
+
+    // Resposta a outra mensagem (citação).
+    const contextInfo: any = (Object.values(inner) as any[]).find((v) => v && typeof v === 'object' && v.contextInfo)?.contextInfo ?? null;
+    const quotedMessageId: string | null = contextInfo?.stanzaId ?? null;
+    const quotedText = contextInfo?.quotedMessage ? extractBaileysText(contextInfo.quotedMessage).text : null;
+    const quotedSender = contextInfo?.participant
+      ? phoneFromJid(contextInfo.participant) ?? lidFromJid(contextInfo.participant)
+      : null;
+
+    try {
+      await this.prisma.waGroupMessage.create({
+        data: {
+          tenantId: session.tenantId,
+          sessionId,
+          groupJid,
+          messageId,
+          fromMe,
+          senderJid: fromMe ? null : participant,
+          senderPhone,
+          senderName: fromMe ? null : (msg.pushName ?? null),
+          type,
+          text: finalText,
+          mediaUrl,
+          mimeType,
+          fileName,
+          quotedMessageId,
+          quotedText,
+          quotedSender,
+          timestamp: new Date(Number(msg.messageTimestamp ?? Date.now() / 1000) * 1000),
+        },
+      });
+    } catch (e: any) {
+      if (e?.code !== 'P2002') throw e; // P2002 = já gravada (concorrência com o eco)
+    }
+  }
+
+  /** Envia texto num grupo pelo CRM e já grava no chat do grupo. */
+  async sendGroupText(
+    sessionId: string,
+    groupJid: string,
+    text: string,
+    enviadoPor: { userId: string; nome: string | null },
+  ) {
+    if (!groupJid.endsWith('@g.us')) throw new BadRequestException('Grupo inválido.');
+    const socket = this.sockets.get(sessionId);
+    if (!socket) throw new BadRequestException('WhatsApp Light não está conectado — reconecte o número e tente novamente');
+    const session = await this.prisma.whatsappUnofficialSession.findUnique({
+      where: { id: sessionId },
+      select: { tenantId: true, phoneNumber: true },
+    });
+    if (!session) throw new BadRequestException('Sessão não encontrada.');
+
+    const messageId = generateMessageID();
+    this.rememberSentByCrm(messageId);
+    // Grava antes de enviar: o eco do WhatsApp chega rápido e não pode duplicar.
+    const row = await this.prisma.waGroupMessage.create({
+      data: {
+        tenantId: session.tenantId,
+        sessionId,
+        groupJid,
+        messageId,
+        fromMe: true,
+        senderPhone: session.phoneNumber ? digitsOnly(session.phoneNumber) : null,
+        type: 'text',
+        text,
+        sentByUserId: enviadoPor.userId,
+        sentByName: enviadoPor.nome,
+        timestamp: new Date(),
+      },
+    });
+    try {
+      await socket.sendMessage(groupJid, { text }, { messageId });
+    } catch (e: any) {
+      await this.prisma.waGroupMessage.delete({ where: { id: row.id } }).catch(() => undefined);
+      throw new BadRequestException(`Não foi possível enviar ao grupo: ${e?.message ?? 'erro desconhecido'}`);
+    }
+    logger.log(`➡️ Texto enviado ao grupo ${groupJid} sessão=${sessionId} msgId=${messageId}`);
+    return row;
   }
 
   private toJid(phone: string): string {
