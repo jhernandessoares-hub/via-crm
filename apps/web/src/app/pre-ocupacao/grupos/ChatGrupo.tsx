@@ -889,8 +889,11 @@ function MenuMensagem({
         type="button"
         title="Opções da mensagem"
         onClick={(e) => {
-          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setParaCima(window.innerHeight - r.bottom < 160);
+          // Mede o espaço até o fim da área do chat (que rola), não da janela.
+          const el = e.currentTarget as HTMLElement;
+          const r = el.getBoundingClientRect();
+          const fim = el.closest(".overflow-auto")?.getBoundingClientRect().bottom ?? window.innerHeight;
+          setParaCima(fim - r.bottom < 140);
           setAberto((v) => !v);
         }}
         className="flex h-7 w-7 items-center justify-center rounded-full border text-base leading-none shadow-sm"
