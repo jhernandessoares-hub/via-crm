@@ -11,6 +11,7 @@ import { useSP9Guard } from "../_lib/useSP9Guard";
 import { TEAL } from "../_lib/assembleia";
 import { usePodeLancar } from "../_lib/usePodeLancar";
 import ChatGrupo from "./ChatGrupo";
+import IncluirNoGrupoModal, { FamiliaParaIncluir } from "./IncluirNoGrupoModal";
 
 type FamiliaResumo = {
   familiaId: string;
@@ -50,7 +51,7 @@ type Resposta = {
   sessaoId: string | null;
   totalFamilias: number;
   grupos: Grupo[];
-  familiasSemGrupo: FamiliaResumo[];
+  familiasSemGrupo: (FamiliaResumo & { telefones: { telefone: string; pessoa: string }[] })[];
   familiasEmVariosGrupos: (FamiliaResumo & { grupos: string[] })[];
 };
 
@@ -71,6 +72,7 @@ export default function GruposWhatsappPage() {
   const [painel, setPainel] = useState<"conversa" | "membros">("conversa");
   const podeLancar = usePodeLancar();
   const areaChatRef = useRef<HTMLDivElement>(null);
+  const [incluindo, setIncluindo] = useState<FamiliaParaIncluir | null>(null);
   const [busca, setBusca] = useState("");
 
   useEffect(() => {
@@ -114,10 +116,11 @@ export default function GruposWhatsappPage() {
               Grupos de WhatsApp
             </h1>
             <p className="text-sm mt-1" style={{ color: "var(--shell-subtext)" }}>
-              Quem está em cada grupo, conferido com o cadastro das famílias. Só consulta — nada é alterado no WhatsApp.
+              Quem está em cada grupo, conferido com o cadastro das famílias, e a conversa de cada grupo.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {dados && <StatusWhatsapp sessoes={dados.sessoes} sessaoId={dados.sessaoId} />}
             {conectadas.length > 1 && (
               <select
                 value={sessaoId || dados?.sessaoId || ""}
@@ -347,6 +350,7 @@ export default function GruposWhatsappPage() {
                 vazio="Todas as famílias estão em algum grupo."
                 explicacao="Famílias da Pré-Ocupação em que nenhum telefone do cadastro (titular ou participantes) aparece nos grupos."
                 itens={dados.familiasSemGrupo.filter((f) => casaBusca(f.nome, f.telefone, f.numero))}
+                onIncluir={podeLancar ? (f) => setIncluindo(f as FamiliaParaIncluir) : undefined}
               />
             )}
 
@@ -360,6 +364,13 @@ export default function GruposWhatsappPage() {
           </>
         )}
       </div>
+      <IncluirNoGrupoModal
+        familia={incluindo}
+        grupos={dados?.grupos.map((g) => ({ id: g.id, nome: g.nome, souAdmin: g.souAdmin })) ?? []}
+        sessionId={dados?.sessaoId ?? null}
+        onClose={() => setIncluindo(null)}
+        onIncluido={() => load(sessaoId)}
+      />
     </AppShell>
   );
 }
@@ -379,14 +390,34 @@ function Resumo({ rotulo, valor, alerta, onClick }: { rotulo: string; valor: num
   );
 }
 
+function StatusWhatsapp({ sessoes, sessaoId }: { sessoes: Sessao[]; sessaoId: string | null }) {
+  const atual = sessoes.find((s) => s.id === sessaoId) ?? sessoes[0];
+  if (!atual) return null;
+  const conectado = atual.status === "CONNECTED";
+  return (
+    <Link
+      href="/settings/whatsapp-light"
+      title="Abrir a conexão do WhatsApp Light"
+      className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+      style={{ background: "var(--shell-card-bg)", borderColor: conectado ? "#10b981" : "#ef4444", color: "var(--shell-text)" }}
+    >
+      <span className="h-2.5 w-2.5 rounded-full" style={{ background: conectado ? "#10b981" : "#ef4444" }} />
+      <span className="font-semibold">{atual.phoneNumber ? maskPhone(atual.phoneNumber) : atual.nome}</span>
+      <span style={{ color: conectado ? "#059669" : "#dc2626" }}>{conectado ? "Conectado" : "Desconectado"}</span>
+    </Link>
+  );
+}
+
 function ListaFamilias({
   itens,
   vazio,
   explicacao,
+  onIncluir,
 }: {
-  itens: (FamiliaResumo & { grupos?: string[] })[];
+  itens: (FamiliaResumo & { grupos?: string[]; telefones?: { telefone: string; pessoa: string }[] })[];
   vazio: string;
   explicacao: string;
+  onIncluir?: (f: FamiliaResumo & { telefones?: { telefone: string; pessoa: string }[] }) => void;
 }) {
   return (
     <Card>
@@ -397,7 +428,8 @@ function ListaFamilias({
         ) : (
           <ul className="divide-y" style={{ borderColor: "var(--shell-card-border)" }}>
             {itens.map((f) => (
-              <li key={f.familiaId} className="py-2.5">
+              <li key={f.familiaId} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
                 <Link href={`/pre-ocupacao/familias/${f.familiaId}`} className="text-sm hover:underline" style={{ color: "var(--shell-text)" }}>
                   <strong>Família {f.numero}</strong> · {f.nome}
                 </Link>
@@ -406,6 +438,16 @@ function ListaFamilias({
                   {f.unidade ? ` · ${f.unidade}` : ""}
                   {f.grupos ? ` · ${f.grupos.join(", ")}` : ""}
                 </p>
+                </div>
+                {onIncluir && (
+                  <button
+                    onClick={() => onIncluir(f)}
+                    className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                    style={{ borderColor: TEAL, color: TEAL }}
+                  >
+                    Incluir no grupo
+                  </button>
+                )}
               </li>
             ))}
           </ul>

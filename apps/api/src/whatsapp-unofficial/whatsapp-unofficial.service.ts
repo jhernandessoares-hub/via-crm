@@ -2475,6 +2475,57 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     return this.prisma.waGroupMessage.update({ where: { id: row.id }, data: { deletedAt: new Date() } });
   }
 
+  /**
+   * Coloca uma pessoa no grupo (este número precisa ser administrador).
+   * O WhatsApp pode recusar por privacidade da pessoa — aí o caminho é mandar o link de convite.
+   */
+  async addToGroup(
+    sessionId: string,
+    groupJid: string,
+    phone: string,
+  ): Promise<{ resultado: 'ADICIONADO' | 'JA_ESTA' | 'PRIVACIDADE' | 'SAIU_RECENTE' | 'SEM_WHATSAPP' | 'ERRO'; detalhe?: string }> {
+    if (!groupJid.endsWith('@g.us')) throw new BadRequestException('Grupo inválido.');
+    const socket = this.sockets.get(sessionId);
+    if (!socket) throw new BadRequestException('WhatsApp Light não está conectado — reconecte o número e tente novamente');
+    const digits = digitsOnly(phone);
+    if (!digits) return { resultado: 'SEM_WHATSAPP', detalhe: 'Telefone vazio.' };
+
+    let jid: string | null = null;
+    try {
+      const res = await socket.onWhatsApp(digits);
+      const found = Array.isArray(res) ? res[0] : undefined;
+      if (!found?.exists) return { resultado: 'SEM_WHATSAPP' };
+      jid = found.jid;
+    } catch (e: any) {
+      return { resultado: 'ERRO', detalhe: `Não foi possível verificar o número: ${e?.message ?? ''}` };
+    }
+
+    try {
+      const [r] = await socket.groupParticipantsUpdate(groupJid, [jid!], 'add');
+      const status = String(r?.status ?? '');
+      logger.log(`👥 Incluir no grupo ${groupJid} telefone=${digits} status=${status}`);
+      if (status === '200') return { resultado: 'ADICIONADO' };
+      if (status === '409') return { resultado: 'JA_ESTA' };
+      if (status === '403') return { resultado: 'PRIVACIDADE' };
+      if (status === '408') return { resultado: 'SAIU_RECENTE' };
+      if (status === '401') return { resultado: 'ERRO', detalhe: 'Este número não é administrador do grupo.' };
+      return { resultado: 'ERRO', detalhe: `O WhatsApp respondeu código ${status || 'desconhecido'}.` };
+    } catch (e: any) {
+      return { resultado: 'ERRO', detalhe: e?.message ?? 'erro desconhecido' };
+    }
+  }
+
+  /** Link de convite do grupo (este número precisa ser administrador). */
+  async groupInviteLink(sessionId: string, groupJid: string): Promise<string> {
+    const socket = this.sockets.get(sessionId);
+    if (!socket) throw new BadRequestException('WhatsApp Light não está conectado — reconecte o número e tente novamente');
+    const code = await socket.groupInviteCode(groupJid).catch((e: any) => {
+      throw new BadRequestException(`Não foi possível pegar o link do grupo: ${e?.message ?? ''}`);
+    });
+    if (!code) throw new BadRequestException('O WhatsApp não devolveu o link do grupo.');
+    return `https://chat.whatsapp.com/${code}`;
+  }
+
   private toJid(phone: string): string {
     const digits = phone.replace(/\D/g, '');
     return `${digits}@s.whatsapp.net`;

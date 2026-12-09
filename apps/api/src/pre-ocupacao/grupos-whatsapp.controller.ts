@@ -54,4 +54,17 @@ export class GruposWhatsappController {
   apagar(@Request() req: any, @Param('id') id: string) {
     return this.svc.apagar(req.user, id);
   }
+
+  @Post('incluir')
+  incluir(@Request() req: any, @Body() body: { sessionId?: string; groupJid: string; familiaId: string; telefone: string }) {
+    return this.svc.incluirNoGrupo(req.user, body);
+  }
+
+  @Post('convite')
+  convite(
+    @Request() req: any,
+    @Body() body: { sessionId?: string; groupJid: string; familiaId: string; telefone: string; nomeGrupo?: string },
+  ) {
+    return this.svc.enviarConvite(req.user, body);
+  }
 }
