@@ -360,6 +360,7 @@ export function Sidebar({ role, tenantNome, tenantId, counts, branding, addons =
                   { href: "/pre-ocupacao/calendario", label: "Atividades e Presença", icon: CalendarDays },
                   { href: "/pre-ocupacao/questionarios", label: "Questionários", icon: ClipboardList },
                   { href: "/pre-ocupacao/assembleias", label: "Assembleias e Reuniões", icon: Vote },
+                  { href: "/pre-ocupacao/grupos", label: "Grupos de WhatsApp", icon: MessageSquare },
                 ].map((item) => {
                   const active = pathname === item.href || pathname.startsWith(item.href + "/");
                   const ItemIcon = item.icon;

@@ -23,6 +23,8 @@ import { AssembleiasController } from './assembleias.controller';
 import { AssembleiasService } from './assembleias.service';
 import { AssembleiaConvocacaoService } from './assembleia-convocacao.service';
 import { AssembleiaConvocacaoWorker } from './assembleia-convocacao.worker';
+import { GruposWhatsappController } from './grupos-whatsapp.controller';
+import { GruposWhatsappService } from './grupos-whatsapp.service';
 
 @Module({
   imports: [PrismaModule, LeadsModule, MessagingModule],
@@ -34,6 +36,7 @@ import { AssembleiaConvocacaoWorker } from './assembleia-convocacao.worker';
     AtendimentosController,
     QuestionariosController,
     AssembleiasController,
+    GruposWhatsappController,
   ],
   providers: [
     AddonGuard,
@@ -50,6 +53,7 @@ import { AssembleiaConvocacaoWorker } from './assembleia-convocacao.worker';
     AssembleiasService,
     AssembleiaConvocacaoService,
     AssembleiaConvocacaoWorker,
+    GruposWhatsappService,
   ],
   exports: [FamiliasService, AtividadesService, DemandasService, QuestionarioEnvioService, AssembleiasService],
 })
