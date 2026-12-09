@@ -889,7 +889,13 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
       }
 
       for (const msg of messages) {
-        const msgTs = (msg.messageTimestamp as number) * 1000;
+        const msgTs = Number(msg.messageTimestamp) * 1000;
+        // Diagnóstico (temporário): rastro de cada mensagem recebida, sem conteúdo.
+        logger.log(
+          `📥 upsert tipo=${type} sessão=${sessionId} grupo=${!!msg.key?.remoteJid?.endsWith('@g.us')} fromMe=${!!msg.key?.fromMe} ` +
+            `conteudo=${msg.message ? Object.keys(msg.message).filter((k) => k !== 'messageContextInfo').join(',') : 'NENHUM'} ` +
+            `stub=${msg.messageStubType ?? '-'} idade=${Math.round((Date.now() - msgTs) / 1000)}s antesDoCorte=${msgTs < cutoff}`,
+        );
         if (msgTs < cutoff) continue;
 
         // Dedup: janela ampliada pode receber o mesmo backlog em reconexões seguidas.
