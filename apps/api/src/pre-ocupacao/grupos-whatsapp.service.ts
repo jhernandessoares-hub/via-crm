@@ -97,7 +97,9 @@ export class GruposWhatsappService {
       sessaoId: sessao.id,
       totalFamilias: familias.length,
       grupos: gruposSaida,
-      familiasSemGrupo: familias.filter((f) => !gruposPorFamilia.has(f.id)).map(resumoFamilia),
+      familiasSemGrupo: familias
+        .filter((f) => !gruposPorFamilia.has(f.id))
+        .map((f) => ({ ...resumoFamilia(f), telefones: pessoas.filter((p) => p.familiaId === f.id).map((p) => ({ telefone: p.telefone, pessoa: p.nomePessoa })) })),
       familiasEmVariosGrupos: familias
         .filter((f) => (gruposPorFamilia.get(f.id)?.length ?? 0) > 1)
         .map((f) => ({ ...resumoFamilia(f), grupos: gruposPorFamilia.get(f.id)!.map((id) => nomeGrupo.get(id) ?? id) })),
@@ -303,5 +305,55 @@ export class GruposWhatsappService {
     const row = await unofficial.changeGroupMessage(user.tenantId, id, { kind: 'delete' });
     await this.auditar(user, 'PRE_OCUPACAO_GRUPO_APAGAR_MENSAGEM', row.id, { groupJid: row.groupJid });
     return { id: row.id };
+  }
+
+  /** Confere que o telefone é mesmo de alguém da família (titular ou participante). */
+  private async telefoneDaFamilia(tenantId: string, familiaId: string, telefone: string) {
+    const { familias, pessoas } = await this.carregarFamilias(tenantId);
+    const familia = familias.find((f) => f.id === familiaId);
+    if (!familia) throw new BadRequestException('Família não encontrada.');
+    const k = chaveTelefone(telefone);
+    const pessoa = pessoas.find((p) => p.familiaId === familiaId && chaveTelefone(p.telefone) === k);
+    if (!k || !pessoa) throw new BadRequestException('Esse telefone não é de ninguém do cadastro da família.');
+    return { familia, pessoa };
+  }
+
+  async incluirNoGrupo(user: UsuarioGrupo, body: { sessionId?: string; groupJid: string; familiaId: string; telefone: string }) {
+    this.bloquearConsulta(user);
+    const { familia, pessoa } = await this.telefoneDaFamilia(user.tenantId, body.familiaId, body.telefone);
+    const sessionId = await this.sessaoConectada(user.tenantId, body.sessionId);
+    const unofficial = await this.getUnofficialService();
+    const r = await unofficial.addToGroup(sessionId, body.groupJid, pessoa.telefone);
+    await this.audit.log({
+      tenantId: user.tenantId,
+      userId: user.id,
+      action: 'PRE_OCUPACAO_GRUPO_INCLUIR_PESSOA',
+      resourceType: 'PreOcupacaoFamilia',
+      resourceId: familia.id,
+      metadata: { groupJid: body.groupJid, familiaNumero: familia.numero, pessoa: pessoa.nomePessoa, resultado: r.resultado, detalhe: r.detalhe },
+    });
+    return r;
+  }
+
+  /** Para quem o WhatsApp não deixa incluir (privacidade): manda o link do grupo no privado. */
+  async enviarConvite(user: UsuarioGrupo, body: { sessionId?: string; groupJid: string; familiaId: string; telefone: string; nomeGrupo?: string }) {
+    this.bloquearConsulta(user);
+    const { familia, pessoa } = await this.telefoneDaFamilia(user.tenantId, body.familiaId, body.telefone);
+    const sessionId = await this.sessaoConectada(user.tenantId, body.sessionId);
+    const unofficial = await this.getUnofficialService();
+    const link = await unofficial.groupInviteLink(sessionId, body.groupJid);
+    const primeiroNome = pessoa.nomePessoa.split(/\s+/)[0] ?? '';
+    const grupo = body.nomeGrupo?.trim() ? ` "${body.nomeGrupo.trim()}"` : '';
+    const texto = `Olá${primeiroNome ? `, ${primeiroNome}` : ''}! Este é o link para entrar no grupo${grupo} do seu condomínio. É por ele que mandamos os avisos importantes:\n${link}`;
+    await unofficial.sendText(sessionId, pessoa.telefone, texto);
+    await this.audit.log({
+      tenantId: user.tenantId,
+      userId: user.id,
+      action: 'PRE_OCUPACAO_GRUPO_ENVIAR_CONVITE',
+      resourceType: 'PreOcupacaoFamilia',
+      resourceId: familia.id,
+      metadata: { groupJid: body.groupJid, familiaNumero: familia.numero, pessoa: pessoa.nomePessoa },
+    });
+    return { enviado: true };
   }
 }
