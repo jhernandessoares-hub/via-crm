@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Post, Query, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Request, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AddonGuard, RequiresAddon } from '../auth/plan.guard';
 import { GruposWhatsappService } from './grupos-whatsapp.service';
@@ -32,5 +33,25 @@ export class GruposWhatsappController {
   @Post('mensagens')
   enviar(@Request() req: any, @Body() body: { sessionId?: string; groupJid: string; texto: string }) {
     return this.svc.enviar(req.user, body);
+  }
+
+  @Post('mensagens/arquivo')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 50 * 1024 * 1024 } }))
+  enviarArquivo(
+    @Request() req: any,
+    @Body() body: { sessionId?: string; groupJid: string; legenda?: string; audio?: string },
+    @UploadedFile() file?: any,
+  ) {
+    return this.svc.enviarArquivo(req.user, body, file);
+  }
+
+  @Patch('mensagens/:id')
+  editar(@Request() req: any, @Param('id') id: string, @Body('texto') texto: string) {
+    return this.svc.editar(req.user, id, texto);
+  }
+
+  @Delete('mensagens/:id')
+  apagar(@Request() req: any, @Param('id') id: string) {
+    return this.svc.apagar(req.user, id);
   }
 }
