@@ -9,6 +9,8 @@ import { apiFetch } from "@/lib/api";
 import { maskPhone } from "@/lib/format";
 import { useSP9Guard } from "../_lib/useSP9Guard";
 import { TEAL } from "../_lib/assembleia";
+import { usePodeLancar } from "../_lib/usePodeLancar";
+import ChatGrupo from "./ChatGrupo";
 
 type FamiliaResumo = {
   familiaId: string;
@@ -66,6 +68,8 @@ export default function GruposWhatsappPage() {
   const [aba, setAba] = useState<Aba>("grupos");
   const [aberto, setAberto] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [painel, setPainel] = useState<"conversa" | "membros">("conversa");
+  const podeLancar = usePodeLancar();
   const [busca, setBusca] = useState("");
 
   useEffect(() => {
@@ -228,11 +232,46 @@ export default function GruposWhatsappPage() {
                 <Card>
                   <CardBody>
                     {!grupoAberto ? (
-                      <p className="text-sm" style={{ color: "var(--shell-subtext)" }}>Escolha um grupo para ver os membros.</p>
+                      <p className="text-sm" style={{ color: "var(--shell-subtext)" }}>Escolha um grupo para abrir a conversa.</p>
                     ) : (
                       <>
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                           <h2 className="text-lg font-bold" style={{ color: "var(--shell-text)" }}>{grupoAberto.nome}</h2>
+                          <div className="flex gap-1">
+                            {([
+                              ["conversa", "Conversa"],
+                              ["membros", `Membros (${grupoAberto.totalMembros})`],
+                            ] as ["conversa" | "membros", string][]).map(([id, rotulo]) => (
+                              <button
+                                key={id}
+                                onClick={() => setPainel(id)}
+                                className="px-3 py-1 rounded-md text-xs border font-semibold"
+                                style={{
+                                  background: painel === id ? TEAL : "transparent",
+                                  color: painel === id ? "#fff" : "var(--shell-text)",
+                                  borderColor: painel === id ? TEAL : "var(--shell-card-border)",
+                                }}
+                              >
+                                {rotulo}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        {painel === "conversa" ? (
+                          <ChatGrupo
+                            key={grupoAberto.id}
+                            groupJid={grupoAberto.id}
+                            sessionId={dados.sessaoId}
+                            podeEnviar={podeLancar && (!grupoAberto.somenteAdminsFalam || grupoAberto.souAdmin)}
+                            motivoSemEnvio={
+                              !podeLancar
+                                ? "Seu perfil só pode consultar os grupos."
+                                : "Neste grupo só administradores mandam mensagem, e este número não é administrador."
+                            }
+                          />
+                        ) : (
+                        <>
+                        <div className="flex flex-wrap items-center justify-end gap-2 mb-3">
                           <div className="flex gap-1">
                             {([
                               ["todos", "Todos"],
@@ -289,6 +328,8 @@ export default function GruposWhatsappPage() {
                               </li>
                             ))}
                         </ul>
+                        </>
+                        )}
                       </>
                     )}
                   </CardBody>

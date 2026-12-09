@@ -3422,3 +3422,41 @@ model PreOcupacaoAssembleiaEvento {
   @@index([assembleiaId, em])
   @@map("pre_ocupacao_assembleia_eventos")
 }
+
+// Mensagens dos grupos de WhatsApp (WhatsApp Light) — chat dos grupos dentro do CRM.
+// Grupo nunca vira lead: estas mensagens ficam só aqui. Capturadas a partir do deploy
+// (o WhatsApp não entrega histórico antigo de grupo sob demanda).
+model WaGroupMessage {
+  id              String    @id @default(uuid())
+  tenantId        String
+  sessionId       String
+  groupJid        String
+  messageId       String
+  fromMe          Boolean   @default(false)
+  senderJid       String?
+  senderPhone     String?
+  senderName      String?
+  type            String
+  text            String?
+  mediaUrl        String?
+  mimeType        String?
+  fileName        String?
+  quotedMessageId String?
+  quotedText      String?
+  quotedSender    String?
+  // { "<jid de quem reagiu>": { "emoji": "👍", "nome": "Maria", "em": "<ISO>" } }
+  reactions       Json?
+  editedAt        DateTime?
+  deletedAt       DateTime?
+  sentByUserId    String?
+  sentByName      String?
+  timestamp       DateTime
+  criadoEm        DateTime  @default(now())
+  // Muda em reação/edição/apagar — a tela busca "o que mudou desde" para atualizar sozinha.
+  atualizadoEm    DateTime  @updatedAt
+
+  @@unique([sessionId, messageId])
+  @@index([tenantId, groupJid, timestamp])
+  @@index([tenantId, groupJid, atualizadoEm])
+  @@map("wa_group_messages")
+}
