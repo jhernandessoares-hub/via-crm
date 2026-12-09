@@ -276,6 +276,8 @@ export default function GruposWhatsappPage() {
                                 ? "Seu perfil só pode consultar os grupos."
                                 : "Neste grupo só administradores mandam mensagem, e este número não é administrador."
                             }
+                            podeEncaminhar={podeLancar}
+                            gruposDestino={dados.grupos.map((g) => ({ id: g.id, nome: g.nome, podeEnviar: !g.somenteAdminsFalam || g.souAdmin }))}
                           />
                         ) : (
                         <>

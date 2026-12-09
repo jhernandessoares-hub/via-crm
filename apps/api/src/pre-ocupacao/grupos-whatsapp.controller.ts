@@ -67,4 +67,9 @@ export class GruposWhatsappController {
   ) {
     return this.svc.enviarConvite(req.user, body);
   }
+
+  @Post('encaminhar')
+  encaminhar(@Request() req: any, @Body() body: { sessionId?: string; mensagemId: string; groupJids: string[] }) {
+    return this.svc.encaminhar(req.user, body);
+  }
 }

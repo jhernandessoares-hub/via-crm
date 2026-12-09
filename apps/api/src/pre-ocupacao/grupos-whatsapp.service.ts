@@ -225,6 +225,7 @@ export class GruposWhatsappService {
         editedAt: r.editedAt,
         deletedAt: r.deletedAt,
         sentByName: r.sentByName,
+        encaminhada: r.encaminhada,
         timestamp: r.timestamp,
       })),
     };
@@ -355,5 +356,53 @@ export class GruposWhatsappService {
       metadata: { groupJid: body.groupJid, familiaNumero: familia.numero, pessoa: pessoa.nomePessoa },
     });
     return { enviado: true };
+  }
+
+  /**
+   * Encaminha uma mensagem do chat para um ou mais grupos, com o selo "Encaminhada".
+   * Mídia é baixada da cópia guardada no CRM e reenviada; áudio vai em AAC.
+   */
+  async encaminhar(user: UsuarioGrupo, body: { sessionId?: string; mensagemId: string; groupJids: string[] }) {
+    this.bloquearConsulta(user);
+    const destinos = [...new Set((body.groupJids ?? []).filter((g) => typeof g === 'string' && g.endsWith('@g.us')))];
+    if (!destinos.length) throw new BadRequestException('Escolha pelo menos um grupo.');
+    if (destinos.length > 20) throw new BadRequestException('Escolha no máximo 20 grupos por vez.');
+    const msg = await this.prisma.waGroupMessage.findFirst({ where: { id: body.mensagemId, tenantId: user.tenantId } });
+    if (!msg) throw new BadRequestException('Mensagem não encontrada.');
+    if (msg.deletedAt) throw new BadRequestException('Mensagem apagada não pode ser encaminhada.');
+
+    type Conteudo = Parameters<WhatsappUnofficialService['sendGroupMessage']>[2];
+    let conteudo: Conteudo;
+    if (msg.type === 'text' || msg.type === 'edited' || !msg.mediaUrl) {
+      if (!msg.text?.trim()) throw new BadRequestException('Essa mensagem não tem conteúdo para encaminhar.');
+      conteudo = { kind: 'text', text: msg.text };
+    } else {
+      const resp = await fetch(msg.mediaUrl);
+      if (!resp.ok) throw new BadRequestException('Não foi possível baixar o arquivo dessa mensagem para encaminhar.');
+      const buffer = Buffer.from(await resp.arrayBuffer());
+      const mime = msg.mimeType || resp.headers.get('content-type') || 'application/octet-stream';
+      const legenda = msg.text?.trim() || undefined;
+      if (msg.type === 'audio') conteudo = { kind: 'audio', buffer: await this.messaging.convertToAacM4a(buffer), mimetype: 'audio/mp4' };
+      else if (msg.type === 'image') conteudo = { kind: 'image', buffer, mimetype: mime, caption: legenda };
+      else if (msg.type === 'video') conteudo = { kind: 'video', buffer, mimetype: mime, caption: legenda };
+      else if (msg.type === 'sticker') conteudo = { kind: 'sticker', buffer, mimetype: mime };
+      else conteudo = { kind: 'document', buffer, mimetype: mime, fileName: msg.fileName || 'arquivo', caption: legenda };
+    }
+
+    const sessionId = await this.sessaoConectada(user.tenantId, body.sessionId);
+    const unofficial = await this.getUnofficialService();
+    const resultados: { groupJid: string; ok: boolean; erro?: string }[] = [];
+    for (const [i, groupJid] of destinos.entries()) {
+      // Intervalo curto entre os envios para não parecer disparo em massa.
+      if (i > 0) await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const row = await unofficial.sendGroupMessage(sessionId, groupJid, conteudo, this.remetente(user), { encaminhada: true });
+        await this.auditar(user, 'PRE_OCUPACAO_GRUPO_ENCAMINHAR_MENSAGEM', row.id, { de: msg.groupJid, para: groupJid, original: msg.id });
+        resultados.push({ groupJid, ok: true });
+      } catch (e: any) {
+        resultados.push({ groupJid, ok: false, erro: e?.message ?? 'erro' });
+      }
+    }
+    return { resultados };
   }
 }

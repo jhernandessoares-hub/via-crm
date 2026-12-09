@@ -31,6 +31,7 @@ export type MensagemGrupo = {
   editedAt: string | null;
   deletedAt: string | null;
   sentByName: string | null;
+  encaminhada?: boolean;
   timestamp: string;
 };
 
@@ -73,11 +74,15 @@ export default function ChatGrupo({
   sessionId,
   podeEnviar,
   motivoSemEnvio,
+  podeEncaminhar = false,
+  gruposDestino = [],
 }: {
   groupJid: string;
   sessionId: string | null;
   podeEnviar: boolean;
   motivoSemEnvio?: string | null;
+  podeEncaminhar?: boolean;
+  gruposDestino?: { id: string; nome: string; podeEnviar: boolean }[];
 }) {
   const [mensagens, setMensagens] = useState<MensagemGrupo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,6 +102,9 @@ export default function ChatGrupo({
   const [textoEdicao, setTextoEdicao] = useState("");
   const [apagando, setApagando] = useState<MensagemGrupo | null>(null);
   const [acaoMsg, setAcaoMsg] = useState(false);
+  const [encaminhando, setEncaminhando] = useState<MensagemGrupo | null>(null);
+  const [destinos, setDestinos] = useState<string[]>([]);
+  const [resultadoEncaminhar, setResultadoEncaminhar] = useState<{ groupJid: string; ok: boolean; erro?: string }[] | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const arquivoRef = useRef<HTMLInputElement>(null);
   const gravadorRef = useRef<MediaRecorder | null>(null);
@@ -379,6 +387,25 @@ export default function ChatGrupo({
     }
   }
 
+  async function confirmarEncaminhar() {
+    if (!encaminhando || !destinos.length) return;
+    setAcaoMsg(true);
+    setErro(null);
+    try {
+      const r = await apiFetch("/pre-ocupacao/grupos-whatsapp/encaminhar", {
+        method: "POST",
+        body: JSON.stringify({ sessionId, mensagemId: encaminhando.id, groupJids: destinos }),
+      });
+      setResultadoEncaminhar(r.resultados);
+      if (destinos.includes(groupJid)) await buscarNovidades();
+    } catch (e: any) {
+      setErro(e?.message ?? "Erro ao encaminhar");
+      setEncaminhando(null);
+    } finally {
+      setAcaoMsg(false);
+    }
+  }
+
   const porId = new Map(mensagens.map((m) => [m.messageId, m]));
 
   return (
@@ -427,6 +454,15 @@ export default function ChatGrupo({
                     citada={m.quotedMessageId ? porId.get(m.quotedMessageId) : undefined}
                     onEditar={podeEnviar && m.fromMe && !m.deletedAt && m.type === "text" ? () => { setEditando(m); setTextoEdicao(m.text ?? ""); } : undefined}
                     onApagar={podeEnviar && m.fromMe && !m.deletedAt ? () => setApagando(m) : undefined}
+                    onEncaminhar={
+                      podeEncaminhar && !m.deletedAt && (m.text || m.mediaUrl)
+                        ? () => {
+                            setEncaminhando(m);
+                            setDestinos([]);
+                            setResultadoEncaminhar(null);
+                          }
+                        : undefined
+                    }
                   />
                 </div>
               );
@@ -599,8 +635,85 @@ export default function ChatGrupo({
           A mensagem some do WhatsApp de todo mundo do grupo e fica como &quot;Mensagem apagada&quot;. Não dá para desfazer.
         </p>
       </Modal>
+
+      <Modal
+        open={!!encaminhando}
+        onClose={() => setEncaminhando(null)}
+        title="Encaminhar para"
+        description={encaminhando ? resumoMensagem(encaminhando) : undefined}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setEncaminhando(null)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}>
+              {resultadoEncaminhar ? "Fechar" : "Cancelar"}
+            </button>
+            {!resultadoEncaminhar && (
+              <button
+                onClick={confirmarEncaminhar}
+                disabled={acaoMsg || !destinos.length}
+                className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                style={{ background: "var(--via-teal, #1D9E75)" }}
+              >
+                {acaoMsg ? "Encaminhando..." : `Encaminhar${destinos.length ? ` (${destinos.length})` : ""}`}
+              </button>
+            )}
+          </div>
+        }
+      >
+        {resultadoEncaminhar ? (
+          <ul className="space-y-1 text-sm" style={{ color: "var(--shell-text)" }}>
+            {resultadoEncaminhar.map((r) => (
+              <li key={r.groupJid}>
+                {r.ok ? "✅" : "❌"} {gruposDestino.find((g) => g.id === r.groupJid)?.nome ?? r.groupJid}
+                {r.erro ? <span className="block text-xs text-red-600">{r.erro}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="space-y-1.5">
+            <div className="mb-2 flex justify-end">
+              <button
+                onClick={() => {
+                  const todos = gruposDestino.filter((g) => g.podeEnviar).map((g) => g.id);
+                  setDestinos(destinos.length === todos.length ? [] : todos);
+                }}
+                className="text-xs underline"
+                style={{ color: "var(--shell-subtext)" }}
+              >
+                Marcar/desmarcar todos
+              </button>
+            </div>
+            {gruposDestino.map((g) => (
+              <label
+                key={g.id}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${g.podeEnviar ? "cursor-pointer" : "opacity-50"}`}
+                style={{ borderColor: destinos.includes(g.id) ? "var(--via-teal, #1D9E75)" : "var(--shell-card-border)", color: "var(--shell-text)" }}
+                title={g.podeEnviar ? "" : "Neste grupo só administradores mandam mensagem, e este número não é administrador"}
+              >
+                <input
+                  type="checkbox"
+                  disabled={!g.podeEnviar}
+                  checked={destinos.includes(g.id)}
+                  onChange={(e) => setDestinos((d) => (e.target.checked ? [...d, g.id] : d.filter((x) => x !== g.id)))}
+                />
+                <span className="truncate">{g.nome}</span>
+                {g.id === groupJid && <span className="text-xs" style={{ color: "var(--shell-subtext)" }}>(este grupo)</span>}
+              </label>
+            ))}
+            <p className="pt-1 text-xs" style={{ color: "var(--shell-subtext)" }}>
+              Chega com o selo &quot;Encaminhada&quot;, igual ao WhatsApp.
+            </p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
+}
+
+function resumoMensagem(m: MensagemGrupo) {
+  const tipo: Record<string, string> = { image: "📷 Foto", video: "🎥 Vídeo", audio: "🎤 Áudio", document: "📄 Arquivo", sticker: "Figurinha" };
+  const t = (m.text ?? "").replace(/\s+/g, " ").trim();
+  const base = tipo[m.type] ? `${tipo[m.type]}${t ? `: ${t}` : ""}` : t;
+  return base.length > 120 ? base.slice(0, 120) + "…" : base;
 }
 
 function Balao({
@@ -609,12 +722,14 @@ function Balao({
   citada,
   onEditar,
   onApagar,
+  onEncaminhar,
 }: {
   m: MensagemGrupo;
   mostrarNome: boolean;
   citada?: MensagemGrupo;
   onEditar?: () => void;
   onApagar?: () => void;
+  onEncaminhar?: () => void;
 }) {
   const nome = nomeRemetente(m);
   const cor = corDoNome(m.senderPhone ?? m.senderName ?? "x");
@@ -625,8 +740,13 @@ function Balao({
   return (
     <div className={`flex ${m.fromMe ? "justify-end" : "justify-start"} ${mostrarNome ? "mt-2" : "mt-0.5"} ${reacoes.length ? "mb-3" : ""}`}>
       <div className="group/balao relative max-w-[85%] sm:max-w-[70%]">
-        {(onEditar || onApagar) && (
-          <div className="absolute -left-16 top-1 hidden gap-1 group-hover/balao:flex">
+        {(onEditar || onApagar || onEncaminhar) && (
+          <div className={`absolute top-1 hidden gap-1 group-hover/balao:flex ${m.fromMe ? "right-full mr-1" : "left-full ml-1"}`}>
+            {onEncaminhar && (
+              <button onClick={onEncaminhar} title="Encaminhar" className="rounded-full border px-1.5 text-xs shadow-sm" style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}>
+                ↪️
+              </button>
+            )}
             {onEditar && (
               <button onClick={onEditar} title="Editar" className="rounded-full border px-1.5 text-xs shadow-sm" style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}>
                 ✏️
@@ -656,6 +776,7 @@ function Balao({
             </div>
           )}
           {mostrarNome && m.fromMe && <div className="mb-0.5 text-[11px] font-semibold text-emerald-800">{nome}</div>}
+          {m.encaminhada && !m.deletedAt && <div className="mb-0.5 text-[11px] italic opacity-60">↪ Encaminhada</div>}
 
           {m.quotedMessageId && (
             <div className="mb-1 rounded border-l-4 px-2 py-1 text-xs" style={{ borderColor: "#1D9E75", background: "rgba(0,0,0,0.05)" }}>

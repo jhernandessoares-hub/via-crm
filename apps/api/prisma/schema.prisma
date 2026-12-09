@@ -3450,6 +3450,8 @@ model WaGroupMessage {
   deletedAt       DateTime?
   sentByUserId    String?
   sentByName      String?
+  // Mensagem encaminhada (selo "Encaminhada", igual ao WhatsApp)
+  encaminhada     Boolean   @default(false)
   timestamp       DateTime
   criadoEm        DateTime  @default(now())
   // Muda em reação/edição/apagar — a tela busca "o que mudou desde" para atualizar sozinha.

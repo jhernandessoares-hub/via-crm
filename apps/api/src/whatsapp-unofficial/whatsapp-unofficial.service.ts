@@ -2362,6 +2362,7 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
           quotedMessageId,
           quotedText,
           quotedSender,
+          encaminhada: !!contextInfo?.isForwarded,
           timestamp: new Date(Number(msg.messageTimestamp ?? Date.now() / 1000) * 1000),
         },
       });
@@ -2381,8 +2382,10 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
       | { kind: 'text'; text: string }
       | { kind: 'audio'; buffer: Buffer; mimetype: string }
       | { kind: 'image' | 'video'; buffer: Buffer; mimetype: string; caption?: string }
-      | { kind: 'document'; buffer: Buffer; mimetype: string; fileName: string; caption?: string },
+      | { kind: 'document'; buffer: Buffer; mimetype: string; fileName: string; caption?: string }
+      | { kind: 'sticker'; buffer: Buffer; mimetype: string },
     enviadoPor: { userId: string; nome: string | null },
+    opts: { encaminhada?: boolean } = {},
   ) {
     if (!groupJid.endsWith('@g.us')) throw new BadRequestException('Grupo inválido.');
     const socket = this.sockets.get(sessionId);
@@ -2396,7 +2399,8 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     // Cópia da mídia para o chat do CRM poder mostrar (o WhatsApp guarda criptografado).
     let mediaUrl: string | null = null;
     if (content.kind !== 'text') {
-      const resourceType = content.kind === 'image' ? 'image' : content.kind === 'document' ? 'raw' : 'video';
+      const resourceType =
+        content.kind === 'image' || content.kind === 'sticker' ? 'image' : content.kind === 'document' ? 'raw' : 'video';
       const folder = content.kind === 'audio' ? 'via-crm/whatsapp-light/audio' : 'via-crm/whatsapp-light/files';
       const extra: Record<string, any> = {};
       if (content.kind === 'document') extra.public_id = `${Date.now()}-${content.fileName.replace(/[^\w.\-]+/g, '_')}`;
@@ -2431,6 +2435,7 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
         fileName: content.kind === 'document' ? content.fileName : null,
         sentByUserId: enviadoPor.userId,
         sentByName: enviadoPor.nome,
+        encaminhada: !!opts.encaminhada,
         timestamp: new Date(),
       },
     });
@@ -2440,7 +2445,10 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     else if (content.kind === 'audio') payload = { audio: content.buffer, ptt: false, mimetype: content.mimetype };
     else if (content.kind === 'image') payload = { image: content.buffer, caption: caption ?? undefined };
     else if (content.kind === 'video') payload = { video: content.buffer, caption: caption ?? undefined };
+    else if (content.kind === 'sticker') payload = { sticker: content.buffer };
     else payload = { document: content.buffer, fileName: 'fileName' in content ? content.fileName : 'arquivo', mimetype: content.mimetype, caption: caption ?? undefined };
+    // Selo "Encaminhada" no WhatsApp de quem recebe.
+    if (opts.encaminhada) payload.contextInfo = { isForwarded: true, forwardingScore: 1 };
 
     try {
       await socket.sendMessage(groupJid, payload, { messageId });
