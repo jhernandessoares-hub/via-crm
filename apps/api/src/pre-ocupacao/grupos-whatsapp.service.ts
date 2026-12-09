@@ -222,6 +222,20 @@ export class GruposWhatsappService {
         quotedText: r.quotedText,
         quotedSender: r.quotedSender,
         reactions: r.reactions,
+        // Quem reagiu, já cruzado com o cadastro das famílias (para ver o engajamento).
+        reacoes: Object.entries((r.reactions as Record<string, { emoji: string; nome: string | null; em?: string }> | null) ?? {}).map(
+          ([chave, v]) => {
+            const telefone = chave === 'eu' ? null : chave.endsWith('@s.whatsapp.net') ? chave.split('@')[0].split(':')[0] : null;
+            return {
+              emoji: v.emoji,
+              nome: v.nome,
+              em: v.em ?? null,
+              eu: chave === 'eu',
+              telefone,
+              familia: telefone ? quem(telefone) : null,
+            };
+          },
+        ),
         editedAt: r.editedAt,
         deletedAt: r.deletedAt,
         sentByName: r.sentByName,

@@ -28,6 +28,14 @@ export type MensagemGrupo = {
   quotedText: string | null;
   quotedSender: string | null;
   reactions: Record<string, Reacao> | null;
+  reacoes?: {
+    emoji: string;
+    nome: string | null;
+    em: string | null;
+    eu: boolean;
+    telefone: string | null;
+    familia: { familiaId: string; familiaNumero: number | null; nome: string | null } | null;
+  }[];
   editedAt: string | null;
   deletedAt: string | null;
   sentByName: string | null;
@@ -103,6 +111,7 @@ export default function ChatGrupo({
   const [apagando, setApagando] = useState<MensagemGrupo | null>(null);
   const [acaoMsg, setAcaoMsg] = useState(false);
   const [encaminhando, setEncaminhando] = useState<MensagemGrupo | null>(null);
+  const [vendoReacoes, setVendoReacoes] = useState<MensagemGrupo | null>(null);
   const [destinos, setDestinos] = useState<string[]>([]);
   const [resultadoEncaminhar, setResultadoEncaminhar] = useState<{ groupJid: string; ok: boolean; erro?: string }[] | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -449,6 +458,7 @@ export default function ChatGrupo({
                     </div>
                   )}
                   <Balao
+                    onVerReacoes={() => setVendoReacoes(m)}
                     m={m}
                     mostrarNome={!mesmoRemetente}
                     citada={m.quotedMessageId ? porId.get(m.quotedMessageId) : undefined}
@@ -705,6 +715,79 @@ export default function ChatGrupo({
           </div>
         )}
       </Modal>
+      <Modal
+        open={!!vendoReacoes}
+        onClose={() => setVendoReacoes(null)}
+        title={`Reações (${vendoReacoes?.reacoes?.length ?? 0})`}
+        description={vendoReacoes ? resumoMensagem(vendoReacoes) : undefined}
+        footer={
+          <div className="flex justify-end">
+            <button onClick={() => setVendoReacoes(null)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}>
+              Fechar
+            </button>
+          </div>
+        }
+      >
+        {vendoReacoes && <ListaReacoes reacoes={vendoReacoes.reacoes ?? []} />}
+      </Modal>
+    </div>
+  );
+}
+
+function ListaReacoes({ reacoes }: { reacoes: NonNullable<MensagemGrupo["reacoes"]> }) {
+  const [filtro, setFiltro] = useState<string | null>(null);
+  const contagem = new Map<string, number>();
+  for (const r of reacoes) contagem.set(r.emoji, (contagem.get(r.emoji) ?? 0) + 1);
+  const lista = reacoes
+    .filter((r) => !filtro || r.emoji === filtro)
+    .sort((a, b) => (a.familia?.familiaNumero ?? 1e9) - (b.familia?.familiaNumero ?? 1e9));
+  const familias = new Set(reacoes.map((r) => r.familia?.familiaId).filter(Boolean)).size;
+  return (
+    <div>
+      <p className="mb-2 text-xs" style={{ color: "var(--shell-subtext)" }}>
+        {reacoes.length} {reacoes.length === 1 ? "pessoa reagiu" : "pessoas reagiram"} · {familias} {familias === 1 ? "família" : "famílias"} identificadas
+      </p>
+      <div className="mb-3 flex flex-wrap gap-1">
+        <button
+          onClick={() => setFiltro(null)}
+          className="rounded-full border px-2.5 py-0.5 text-xs"
+          style={{ borderColor: !filtro ? "var(--via-teal, #1D9E75)" : "var(--shell-card-border)", color: "var(--shell-text)" }}
+        >
+          Todas {reacoes.length}
+        </button>
+        {[...contagem.entries()].map(([emoji, n]) => (
+          <button
+            key={emoji}
+            onClick={() => setFiltro(emoji)}
+            className="rounded-full border px-2.5 py-0.5 text-xs"
+            style={{ borderColor: filtro === emoji ? "var(--via-teal, #1D9E75)" : "var(--shell-card-border)", color: "var(--shell-text)" }}
+          >
+            {emoji} {n}
+          </button>
+        ))}
+      </div>
+      <ul className="max-h-[50vh] divide-y overflow-y-auto" style={{ borderColor: "var(--shell-card-border)" }}>
+        {lista.map((r, i) => (
+          <li key={i} className="flex items-center gap-3 py-2 text-sm" style={{ color: "var(--shell-text)" }}>
+            <span className="text-lg">{r.emoji}</span>
+            <div className="min-w-0">
+              {r.eu ? (
+                <span>Você (este número)</span>
+              ) : r.familia ? (
+                <Link href={`/pre-ocupacao/familias/${r.familia.familiaId}`} target="_blank" className="hover:underline">
+                  <strong>Família {r.familia.familiaNumero}</strong> · {r.familia.nome}
+                </Link>
+              ) : (
+                <span>{r.nome || "Não identificado"}</span>
+              )}
+              <p className="text-xs" style={{ color: "var(--shell-subtext)" }}>
+                {r.telefone ? maskPhone(r.telefone) : ""}
+                {r.familia && r.nome ? `${r.telefone ? " · " : ""}no WhatsApp: ${r.nome}` : ""}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -723,7 +806,9 @@ function Balao({
   onEditar,
   onApagar,
   onEncaminhar,
+  onVerReacoes,
 }: {
+  onVerReacoes?: () => void;
   m: MensagemGrupo;
   mostrarNome: boolean;
   citada?: MensagemGrupo;
@@ -783,17 +868,16 @@ function Balao({
 
         {agrupadas.size > 0 && (
           <div className={`absolute -bottom-3 ${m.fromMe ? "right-2" : "left-2"} flex gap-1`}>
-            {[...agrupadas.entries()].map(([emoji, nomes]) => (
-              <span
-                key={emoji}
-                title={nomes.join(", ")}
-                className="rounded-full border px-1.5 text-xs shadow-sm"
-                style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}
-              >
-                {emoji}
-                {nomes.length > 1 ? <span className="ml-0.5 text-[10px]" style={{ color: "var(--shell-subtext)" }}>{nomes.length}</span> : null}
-              </span>
-            ))}
+            <button
+              type="button"
+              onClick={onVerReacoes}
+              title="Ver quem reagiu"
+              className="flex items-center gap-1 rounded-full border px-1.5 text-xs shadow-sm hover:shadow"
+              style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}
+            >
+              {[...agrupadas.keys()].join("")}
+              <span className="text-[10px]" style={{ color: "var(--shell-subtext)" }}>{reacoes.length}</span>
+            </button>
           </div>
         )}
       </div>
