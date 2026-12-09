@@ -439,15 +439,37 @@ function ListaFamilias({
                   {f.grupos ? ` · ${f.grupos.join(", ")}` : ""}
                 </p>
                 </div>
-                {onIncluir && (
-                  <button
-                    onClick={() => onIncluir(f)}
+                <div className="flex flex-wrap gap-1.5">
+                  <a
+                    href={`/pre-ocupacao/familias/${f.familiaId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Abre a ficha da família em outra aba"
                     className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
-                    style={{ borderColor: TEAL, color: TEAL }}
+                    style={{ borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}
                   >
-                    Incluir no grupo
-                  </button>
-                )}
+                    Ver família
+                  </a>
+                  <a
+                    href={`/leads/${f.leadId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Abre o lead em outra aba"
+                    className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                    style={{ borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}
+                  >
+                    Ver lead
+                  </a>
+                  {onIncluir && (
+                    <button
+                      onClick={() => onIncluir(f)}
+                      className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: TEAL, color: TEAL }}
+                    >
+                      Incluir no grupo
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
