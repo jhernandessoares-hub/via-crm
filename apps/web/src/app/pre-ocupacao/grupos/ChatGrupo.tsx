@@ -409,7 +409,7 @@ export default function ChatGrupo({
   const porId = new Map(mensagens.map((m) => [m.messageId, m]));
 
   return (
-    <div className="flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-lg border" style={{ borderColor: "var(--shell-card-border)" }}>
+    <div className="flex min-h-[420px] lg:min-h-0 flex-1 flex-col overflow-hidden rounded-lg border" style={{ borderColor: "var(--shell-card-border)" }}>
       <div ref={caixa} onScroll={aoRolar} className="flex-1 overflow-auto px-3 sm:px-6 py-4" style={{ background: "var(--chat-wallpaper)" }}>
         {loading ? (
           <p className="text-sm text-center" style={{ color: "var(--shell-subtext)" }}>Carregando conversa...</p>
@@ -741,23 +741,7 @@ function Balao({
     <div className={`flex ${m.fromMe ? "justify-end" : "justify-start"} ${mostrarNome ? "mt-2" : "mt-0.5"} ${reacoes.length ? "mb-3" : ""}`}>
       <div className="group/balao relative max-w-[85%] sm:max-w-[70%]">
         {(onEditar || onApagar || onEncaminhar) && (
-          <div className={`absolute top-1 hidden gap-1 group-hover/balao:flex ${m.fromMe ? "right-full mr-1" : "left-full ml-1"}`}>
-            {onEncaminhar && (
-              <button onClick={onEncaminhar} title="Encaminhar" className="rounded-full border px-1.5 text-xs shadow-sm" style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}>
-                ↪️
-              </button>
-            )}
-            {onEditar && (
-              <button onClick={onEditar} title="Editar" className="rounded-full border px-1.5 text-xs shadow-sm" style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}>
-                ✏️
-              </button>
-            )}
-            {onApagar && (
-              <button onClick={onApagar} title="Apagar para todos" className="rounded-full border px-1.5 text-xs shadow-sm" style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}>
-                🗑️
-              </button>
-            )}
-          </div>
+          <MenuMensagem lado={m.fromMe ? "esquerda" : "direita"} onEncaminhar={onEncaminhar} onEditar={onEditar} onApagar={onApagar} />
         )}
         <div
           className={`rounded-lg px-2.5 py-1.5 text-sm shadow-sm ${m.fromMe ? "bg-emerald-100 text-emerald-950" : ""}`}
@@ -856,4 +840,85 @@ function Conteudo({ m }: { m: MensagemGrupo }) {
     );
   }
   return texto ?? <p className="italic opacity-60">[mensagem]</p>;
+}
+
+/** Três pontinhos ao lado da mensagem: clica e escolhe a ação (fica aberto até escolher ou clicar fora). */
+function MenuMensagem({
+  lado,
+  onEncaminhar,
+  onEditar,
+  onApagar,
+}: {
+  lado: "esquerda" | "direita";
+  onEncaminhar?: () => void;
+  onEditar?: () => void;
+  onApagar?: () => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [paraCima, setParaCima] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setAberto(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setAberto(false);
+    document.addEventListener("mousedown", fora);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", fora);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [aberto]);
+
+  const opcoes = [
+    onEncaminhar && { rotulo: "↪️  Encaminhar", acao: onEncaminhar, perigo: false },
+    onEditar && { rotulo: "✏️  Editar", acao: onEditar, perigo: false },
+    onApagar && { rotulo: "🗑️  Apagar para todos", acao: onApagar, perigo: true },
+  ].filter(Boolean) as { rotulo: string; acao: () => void; perigo: boolean }[];
+
+  return (
+    <div
+      ref={ref}
+      className={`absolute top-0 z-20 ${lado === "esquerda" ? "right-full pr-1" : "left-full pl-1"} ${
+        aberto ? "opacity-100" : "opacity-0 group-hover/balao:opacity-100"
+      } transition-opacity`}
+    >
+      <button
+        type="button"
+        title="Opções da mensagem"
+        onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setParaCima(window.innerHeight - r.bottom < 160);
+          setAberto((v) => !v);
+        }}
+        className="flex h-7 w-7 items-center justify-center rounded-full border text-base leading-none shadow-sm"
+        style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)", color: "var(--shell-text)" }}
+      >
+        ⋮
+      </button>
+      {aberto && (
+        <div
+          className={`absolute ${paraCima ? "bottom-full mb-1" : "top-full mt-1"} ${lado === "esquerda" ? "right-0" : "left-0"} min-w-[180px] overflow-hidden rounded-lg border py-1 shadow-lg`}
+          style={{ background: "var(--shell-card-bg)", borderColor: "var(--shell-card-border)" }}
+        >
+          {opcoes.map((o) => (
+            <button
+              key={o.rotulo}
+              type="button"
+              onClick={() => {
+                setAberto(false);
+                o.acao();
+              }}
+              className="block w-full whitespace-nowrap px-3 py-2 text-left text-sm hover:bg-black/5"
+              style={{ color: o.perigo ? "#dc2626" : "var(--shell-text)" }}
+            >
+              {o.rotulo}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

@@ -96,7 +96,6 @@ export default function GruposWhatsappPage() {
 
   const familiasEmGrupo = dados ? dados.totalFamilias - dados.familiasSemGrupo.length : 0;
   const totalNaoIdentificados = dados?.grupos.reduce((s, g) => s + g.naoIdentificados, 0) ?? 0;
-  const semAdmin = dados?.grupos.filter((g) => !g.souAdmin) ?? [];
   const conectadas = dados?.sessoes.filter((s) => s.status === "CONNECTED") ?? [];
 
   const termo = busca.trim().toLowerCase();
@@ -109,14 +108,21 @@ export default function GruposWhatsappPage() {
 
   return (
     <AppShell title="Pré-Ocupação — Grupos de WhatsApp">
-      <div className="w-full px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+      {/* Na aba Grupos a página não rola: só a lista de grupos e o chat rolam por dentro. */}
+      <div className={`w-full flex flex-col ${aba === "grupos" && !!dados?.sessaoId ? "lg:h-full lg:overflow-hidden" : ""}`}>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h1 className="text-2xl font-bold" style={{ color: "var(--shell-text)" }}>
               Grupos de WhatsApp
             </h1>
-            <p className="text-sm mt-1" style={{ color: "var(--shell-subtext)" }}>
-              Quem está em cada grupo, conferido com o cadastro das famílias, e a conversa de cada grupo.
+            <p className="text-sm mt-0.5" style={{ color: "var(--shell-subtext)" }}>
+              {dados?.sessaoId ? (
+                <>
+                  {dados.grupos.length} grupos · {familiasEmGrupo} de {dados.totalFamilias} famílias em algum grupo · {totalNaoIdentificados} membros não identificados
+                </>
+              ) : (
+                "Quem está em cada grupo, conferido com o cadastro das famílias, e a conversa de cada grupo."
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -162,22 +168,7 @@ export default function GruposWhatsappPage() {
           </Card>
         ) : (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
-              <Resumo rotulo="Grupos" valor={dados.grupos.length} />
-              <Resumo rotulo="Famílias em algum grupo" valor={`${familiasEmGrupo} de ${dados.totalFamilias}`} />
-              <Resumo rotulo="Famílias fora dos grupos" valor={dados.familiasSemGrupo.length} alerta={dados.familiasSemGrupo.length > 0} onClick={() => setAba("sem-grupo")} />
-              <Resumo rotulo="Famílias em mais de um grupo" valor={dados.familiasEmVariosGrupos.length} alerta={dados.familiasEmVariosGrupos.length > 0} onClick={() => setAba("varios")} />
-              <Resumo rotulo="Membros não identificados" valor={totalNaoIdentificados} />
-            </div>
-
-            {semAdmin.length > 0 && (
-              <div className="mb-6 rounded-lg border px-4 py-3 text-sm" style={{ borderColor: "#f59e0b", background: "rgba(245,158,11,0.08)", color: "var(--shell-text)" }}>
-                Este número não é administrador de: <strong>{semAdmin.map((g) => g.nome).join(", ")}</strong>. Para
-                consultar não faz diferença, mas para adicionar ou remover pessoas pelo CRM ele precisa ser administrador.
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2 mb-4">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 mb-3">
               {([
                 ["grupos", `Grupos (${dados.grupos.length})`],
                 ["sem-grupo", `Fora dos grupos (${dados.familiasSemGrupo.length})`],
@@ -206,7 +197,7 @@ export default function GruposWhatsappPage() {
             </div>
 
             {aba === "grupos" && (
-              <div ref={areaChatRef} className="grid scroll-mt-4 gap-4 lg:grid-cols-[320px_1fr] lg:h-[calc(100vh-96px)] lg:min-h-[520px]">
+              <div ref={areaChatRef} className="grid scroll-mt-4 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[320px_1fr] lg:grid-rows-1">
                 <div className="space-y-2 overflow-y-auto pr-1 max-h-[50vh] lg:max-h-none lg:h-full">
                   {dados.grupos.length === 0 && (
                     <p className="text-sm" style={{ color: "var(--shell-subtext)" }}>Este número não participa de nenhum grupo.</p>
@@ -216,8 +207,8 @@ export default function GruposWhatsappPage() {
                       key={g.id}
                       onClick={() => {
                         setAberto(g.id);
-                        // Leva a conversa para ocupar a tela; a lista rola por dentro.
-                        areaChatRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        // No celular a lista fica em cima: desce até a conversa.
+                        if (window.innerWidth < 1024) areaChatRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
                       }}
                       className="w-full text-left rounded-lg border px-4 py-3 transition-colors"
                       style={{
@@ -374,21 +365,6 @@ export default function GruposWhatsappPage() {
         onIncluido={() => load(sessaoId)}
       />
     </AppShell>
-  );
-}
-
-function Resumo({ rotulo, valor, alerta, onClick }: { rotulo: string; valor: number | string; alerta?: boolean; onClick?: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={!onClick}
-      className="rounded-lg border px-4 py-3 text-left disabled:cursor-default"
-      style={{ background: "var(--shell-card-bg)", borderColor: alerta ? "#f59e0b" : "var(--shell-card-border)" }}
-    >
-      <p className="text-xs" style={{ color: "var(--shell-subtext)" }}>{rotulo}</p>
-      <p className="text-xl font-bold mt-1" style={{ color: "var(--shell-text)" }}>{valor}</p>
-    </button>
   );
 }
 
