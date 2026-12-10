@@ -1383,6 +1383,7 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
   // AUTO_SYNC_MAX_DIAS pra não trazer contato pessoal/antigo de anos atrás como
   // lead automático num sync inicial.
   private static readonly AUTO_SYNC_MAX_DIAS = 30;
+  private static readonly AUTO_SYNC_GRUPOS_DIAS = 10;
 
   private async handleAutoHistorySync(sessionId: string, messages: any[]) {
     const session = await this.prisma.whatsappUnofficialSession.findUnique({
@@ -1395,15 +1396,34 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
       Date.now() - WhatsappUnofficialService.AUTO_SYNC_MAX_DIAS * 24 * 60 * 60 * 1000,
     );
 
+    // Grupos: recupera o chat dos grupos (WaGroupMessage) que ficou só no celular.
+    // Janela menor (AUTO_SYNC_GRUPOS_DIAS) porque cada mídia é baixada e áudio é
+    // transcrito. Em ordem cronológica, para reações/edições acharem a mensagem alvo.
+    const groupSince = Date.now() - WhatsappUnofficialService.AUTO_SYNC_GRUPOS_DIAS * 24 * 60 * 60 * 1000;
+    const groupMsgs = messages
+      .filter((m) => m?.key?.remoteJid?.endsWith('@g.us') && Number(m.messageTimestamp ?? 0) * 1000 >= groupSince)
+      .sort((a, b) => Number(a.messageTimestamp ?? 0) - Number(b.messageTimestamp ?? 0));
+    if (groupMsgs.length) {
+      const before = await this.prisma.waGroupMessage.count({ where: { sessionId } });
+      for (const msg of groupMsgs) {
+        await this.handleGroupMessage(sessionId, msg).catch((e) =>
+          logger.warn(`Erro ao recuperar msg de grupo no sync automático sessão=${sessionId}: ${e?.message}`),
+        );
+      }
+      const after = await this.prisma.waGroupMessage.count({ where: { sessionId } });
+      logger.log(`📜 Sync automático (grupos) sessão=${sessionId} lidas=${groupMsgs.length} recuperadas=${after - before}`);
+    }
+
     // JIDs presentes neste pacote, com: se tem inbound real (não fromMe, não
     // silencioso) dentro da janela `since`, e o pushName mais recente visto.
-    const jids = new Map<string, { hasRealInbound: boolean; pushName: string | null }>();
+    const jids = new Map<string, { hasRealInbound: boolean; pushName: string | null; sample: any }>();
     for (const msg of messages) {
       const jid: string | undefined = msg?.key?.remoteJid;
       if (!jid || jid.endsWith('@g.us') || jid.endsWith('@newsletter') || jid === 'status@broadcast') continue;
 
-      const info = jids.get(jid) ?? { hasRealInbound: false, pushName: null };
+      const info = jids.get(jid) ?? { hasRealInbound: false, pushName: null, sample: msg };
       if (msg.pushName) info.pushName = msg.pushName;
+      if (!info.sample?.key?.remoteJidAlt && msg.key?.remoteJidAlt) info.sample = msg;
       if (!msg.key.fromMe) {
         const msgTs = (msg.messageTimestamp as number) * 1000;
         if (msgTs >= since.getTime()) {
@@ -1417,10 +1437,27 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
 
     const jidToLead = new Map<string, { leadId: string; knownKeyIds: Set<string> }>();
     let newLeadsCreated = 0;
+    let lidSemTelefone = 0;
     for (const [jid, info] of jids) {
-      const phone = jid.endsWith('@lid')
-        ? this.lidToPhone.get(sessionId)?.get(lidFromJid(jid) ?? '')
-        : phoneFromJid(jid);
+      let phone: string | null | undefined = null;
+      if (jid.endsWith('@lid')) {
+        const lid = lidFromJid(jid) ?? '';
+        // Ordem: mapa em memória → remoteJidAlt/mapas salvos → mapa ao vivo do Baileys
+        // (que recebe os pares LID↔telefone do próprio pacote de histórico).
+        phone = lid ? await this.resolveLidPhone(sessionId, lid, info.sample).catch(() => null) : null;
+        if (!phone && lid) {
+          try {
+            const pnJid = await (this.sockets.get(sessionId) as any)?.signalRepository?.lidMapping?.getPNForLID(`${lid}@lid`);
+            phone = phoneFromJid(pnJid ?? undefined) ?? null;
+            if (phone) this.rememberLidPhone(sessionId, lid, phone);
+          } catch {
+            /* sem mapa ao vivo */
+          }
+        }
+        if (!phone) lidSemTelefone++;
+      } else {
+        phone = phoneFromJid(jid);
+      }
       const telefoneKey = phone ? telefoneKeyFrom(phone) : null;
       if (!telefoneKey || !phone) continue;
 
@@ -1464,6 +1501,9 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
         if (ev.sourceRef) knownKeyIds.add(ev.sourceRef);
       }
       jidToLead.set(jid, { leadId: lead.id, knownKeyIds });
+    }
+    if (lidSemTelefone > 0) {
+      logger.warn(`📜 Sync automático: ${lidSemTelefone} conversa(s) LID sem telefone conhecido — ignoradas sessão=${sessionId}`);
     }
     if (!jidToLead.size) return;
 
