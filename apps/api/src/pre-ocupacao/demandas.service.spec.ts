@@ -48,7 +48,7 @@ describe('DemandasService', () => {
       const svc = new DemandasService(prisma, buildAuditMock() as any, familiasService);
 
       await expect(
-        svc.criar(TENANT_A, { familiaId: 'fam-de-outro-tenant', titulo: 'X', dataAtendimento: '2026-08-01' }),
+        svc.criar(TENANT_A, { familiaId: 'fam-de-outro-tenant', tipo: 'DUVIDA', titulo: 'X', dataAtendimento: '2026-08-01' } as any),
       ).rejects.toThrow(NotFoundException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(familiasService.assertFamiliaAccess).toHaveBeenCalledWith(TENANT_A, 'fam-de-outro-tenant');
@@ -62,19 +62,50 @@ describe('DemandasService', () => {
 
       const tx = {
         tenantPreOcupacaoDemandaCounter: { upsert: jest.fn().mockResolvedValue({ lastNumber: 7 }) },
-        preOcupacaoOcorrencia: { create: jest.fn().mockResolvedValue({ id: 'oc-1', numero: 7 }) },
+        preOcupacaoOcorrencia: {
+          aggregate: jest.fn().mockResolvedValue({ _max: { numero: 6 } }),
+          create: jest.fn().mockResolvedValue({ id: 'oc-1', numero: 7 }),
+        },
       };
       prisma.$transaction.mockImplementation((cb: any) => cb(tx));
 
       const result = await svc.criar(TENANT_A, {
         familiaId: 'fam-1',
+        tipo: 'DUVIDA',
         titulo: 'Vazamento',
         dataAtendimento: '2026-08-01',
-      });
+      } as any);
 
       expect(result).toEqual({ id: 'oc-1', numero: 7 });
       expect(tx.preOcupacaoOcorrencia.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ tenantId: TENANT_A, numero: 7, familiaId: 'fam-1' }) }),
+      );
+    });
+
+    it('pula o contador para depois do maior número existente quando ele ficou para trás', async () => {
+      const prisma: any = buildPrismaMock();
+      const familiasService = buildFamiliasServiceMock();
+      const svc = new DemandasService(prisma, buildAuditMock() as any, familiasService);
+
+      const tx = {
+        tenantPreOcupacaoDemandaCounter: {
+          upsert: jest.fn().mockResolvedValue({ lastNumber: 3 }),
+          update: jest.fn().mockResolvedValue({ lastNumber: 43 }),
+        },
+        preOcupacaoOcorrencia: {
+          aggregate: jest.fn().mockResolvedValue({ _max: { numero: 42 } }),
+          create: jest.fn().mockResolvedValue({ id: 'oc-2', numero: 43 }),
+        },
+      };
+      prisma.$transaction.mockImplementation((cb: any) => cb(tx));
+
+      await svc.criar(TENANT_A, { tipo: 'ACOLHIMENTO', local: 'ONLINE' });
+
+      expect(tx.tenantPreOcupacaoDemandaCounter.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { tenantId: TENANT_A }, data: { lastNumber: 43 } }),
+      );
+      expect(tx.preOcupacaoOcorrencia.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ numero: 43 }) }),
       );
     });
   });
