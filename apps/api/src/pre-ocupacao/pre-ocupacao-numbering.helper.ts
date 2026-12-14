@@ -43,5 +43,26 @@ export async function getNextDemandaNumber(
     update: { lastNumber: { increment: 1 } },
     select: { lastNumber: true },
   });
+
+  // Autocorreção: se o contador ficou para trás das demandas que já existem
+  // (ex.: contador apagado/recriado, demandas inseridas por script ou import),
+  // o número gerado colide com @@unique([tenantId, numero]) e a criação dá 500
+  // para sempre — o rollback da transação desfaz o increment, então toda nova
+  // tentativa cai no mesmo número. Aqui o contador pula para depois do maior
+  // número existente. O upsert acima já travou a linha do contador, então
+  // criações concorrentes esperam esta transação e não repetem o número.
+  const { _max } = await client.preOcupacaoOcorrencia.aggregate({
+    where: { tenantId },
+    _max: { numero: true },
+  });
+  const maiorExistente = _max.numero ?? 0;
+  if (counter.lastNumber <= maiorExistente) {
+    const corrigido = await client.tenantPreOcupacaoDemandaCounter.update({
+      where: { tenantId },
+      data: { lastNumber: maiorExistente + 1 },
+      select: { lastNumber: true },
+    });
+    return corrigido.lastNumber;
+  }
   return counter.lastNumber;
 }
