@@ -30,6 +30,22 @@ export async function getNextFamiliaNumber(
     update: { lastNumber: { increment: 1 } },
     select: { lastNumber: true },
   });
+
+  // Mesma autocorreção de getNextDemandaNumber (ver comentário lá): se o
+  // contador ficou atrás da maior família existente, pula para depois dela.
+  const { _max } = await client.preOcupacaoFamilia.aggregate({
+    where: { tenantId },
+    _max: { numero: true },
+  });
+  const maiorExistente = _max.numero ?? 0;
+  if (counter.lastNumber <= maiorExistente) {
+    const corrigido = await client.tenantPreOcupacaoFamiliaCounter.update({
+      where: { tenantId },
+      data: { lastNumber: maiorExistente + 1 },
+      select: { lastNumber: true },
+    });
+    return corrigido.lastNumber;
+  }
   return counter.lastNumber;
 }
 
