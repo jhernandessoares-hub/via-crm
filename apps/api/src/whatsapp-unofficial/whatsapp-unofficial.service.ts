@@ -1383,7 +1383,7 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
   // AUTO_SYNC_MAX_DIAS pra não trazer contato pessoal/antigo de anos atrás como
   // lead automático num sync inicial.
   private static readonly AUTO_SYNC_MAX_DIAS = 30;
-  private static readonly AUTO_SYNC_GRUPOS_DIAS = 10;
+  private static readonly AUTO_SYNC_GRUPOS_DIAS = 14;
 
   private async handleAutoHistorySync(sessionId: string, messages: any[]) {
     const session = await this.prisma.whatsappUnofficialSession.findUnique({
@@ -1397,7 +1397,7 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     );
 
     // Grupos: recupera o chat dos grupos (WaGroupMessage) que ficou só no celular.
-    // Janela menor (AUTO_SYNC_GRUPOS_DIAS) porque cada mídia é baixada e áudio é
+    // Janela menor (AUTO_SYNC_GRUPOS_DIAS, 14 dias) porque cada mídia é baixada e áudio é
     // transcrito. Em ordem cronológica, para reações/edições acharem a mensagem alvo.
     const groupSince = Date.now() - WhatsappUnofficialService.AUTO_SYNC_GRUPOS_DIAS * 24 * 60 * 60 * 1000;
     const groupMsgs = messages
