@@ -25,6 +25,7 @@ import {
   type AuthStatePruneOpts,
   type AuthStatePruneResult,
 } from './auth-state-prune.util';
+import { autorDaReacao, jidSemAparelho, juntarReacoes, type MapaReacoes } from './group-reactions.util';
 
 const logger = new Logger('WhatsappUnofficialService');
 
@@ -1385,6 +1386,69 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
   private static readonly AUTO_SYNC_MAX_DIAS = 30;
   private static readonly AUTO_SYNC_GRUPOS_DIAS = 14;
 
+  /**
+   * No pacote de histórico as reações vêm dentro de cada mensagem (`msg.reactions`),
+   * e não como mensagens soltas. Grava nas mensagens já salvas, novas ou antigas.
+   */
+  private async recuperarReacoesDosGrupos(sessionId: string, groupMsgs: any[]) {
+    const comReacao = groupMsgs.filter((m) => m?.key?.id && m.reactions?.length);
+    let gravadas = 0;
+    let semAutor = 0;
+    let semMensagem = 0;
+    let semTelefone = 0;
+
+    if (comReacao.length) {
+      // LID → telefone pelos membros dos grupos: sem telefone não dá para achar a família.
+      const telefonePorJid = new Map<string, string>();
+      const grupos = await this.listGroups(sessionId).catch((e) => {
+        logger.warn(`Reações do histórico: não leu os membros dos grupos sessão=${sessionId}: ${e?.message}`);
+        return [] as WaGroupInfo[];
+      });
+      for (const m of grupos.flatMap((g) => g.membros)) {
+        const jid = jidSemAparelho(m.jid);
+        if (jid && m.telefone) telefonePorJid.set(jid, m.telefone);
+      }
+
+      for (const msg of comReacao) {
+        const alvo = await this.prisma.waGroupMessage.findUnique({
+          where: { sessionId_messageId: { sessionId, messageId: msg.key.id } },
+          select: { id: true, reactions: true },
+        });
+        if (!alvo) {
+          semMensagem++;
+          continue;
+        }
+        const novas: Array<{ autor: string; emoji: string; em: Date }> = [];
+        for (const r of msg.reactions) {
+          if (!r?.text) continue;
+          let autor = autorDaReacao(r.key);
+          if (!autor) {
+            semAutor++;
+            continue;
+          }
+          const lid = lidFromJid(autor);
+          if (lid) {
+            const telefone = telefonePorJid.get(autor) ?? (await this.resolveLidPhone(sessionId, lid, null).catch(() => null));
+            if (telefone) autor = `${telefone}@s.whatsapp.net`;
+            else semTelefone++;
+          }
+          const ms = Number(r.senderTimestampMs ?? 0) || Number(msg.messageTimestamp ?? 0) * 1000;
+          novas.push({ autor, emoji: r.text, em: new Date(ms) });
+        }
+        const { mapa, mudou } = juntarReacoes(alvo.reactions as MapaReacoes | null, novas);
+        if (!mudou) continue;
+        await this.prisma.waGroupMessage.update({ where: { id: alvo.id }, data: { reactions: mapa } });
+        gravadas++;
+      }
+    }
+
+    // Sai sempre, mesmo zerado: é o que mostra se o WhatsApp mandou ou não as reações.
+    logger.log(
+      `📜 Reações do histórico (grupos) sessão=${sessionId} msgsComReacao=${comReacao.length} msgsAtualizadas=${gravadas} ` +
+        `semMensagem=${semMensagem} semAutor=${semAutor} semTelefone=${semTelefone}`,
+    );
+  }
+
   private async handleAutoHistorySync(sessionId: string, messages: any[]) {
     const session = await this.prisma.whatsappUnofficialSession.findUnique({
       where: { id: sessionId },
@@ -1412,6 +1476,9 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
       }
       const after = await this.prisma.waGroupMessage.count({ where: { sessionId } });
       logger.log(`📜 Sync automático (grupos) sessão=${sessionId} lidas=${groupMsgs.length} recuperadas=${after - before}`);
+      await this.recuperarReacoesDosGrupos(sessionId, groupMsgs).catch((e) =>
+        logger.warn(`Erro ao recuperar reações dos grupos sessão=${sessionId}: ${e?.message}`),
+      );
     }
 
     // JIDs presentes neste pacote, com: se tem inbound real (não fromMe, não
@@ -2308,7 +2375,7 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
     const inner = unwrapBaileysMessage(msg.message);
     const fromMe = !!msg.key.fromMe;
     const participant: string | null = msg.key.participant ?? null;
-    const reactorKey = fromMe ? 'eu' : (msg.key.participantAlt ?? participant ?? 'desconhecido');
+    const reactorKey = autorDaReacao(msg.key) ?? 'desconhecido';
 
     // Reação: guarda no mapa de reações da mensagem alvo (texto vazio = removeu a reação).
     if (inner.reactionMessage) {
