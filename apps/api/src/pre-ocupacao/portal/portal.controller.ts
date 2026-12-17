@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Param, Post, Request, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Request, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { FamiliaAuthGuard } from './familia-auth.guard';
+import { MinicursosService } from '../minicursos.service';
+import { PortalInscritoService } from './portal-inscrito.service';
 import { PortalAuthService } from './portal-auth.service';
 import { PortalDemandasService } from './portal-demandas.service';
 
@@ -10,6 +12,8 @@ export class PortalController {
   constructor(
     private readonly auth: PortalAuthService,
     private readonly demandas: PortalDemandasService,
+    private readonly minicursos: MinicursosService,
+    private readonly inscrito: PortalInscritoService,
   ) {}
 
   @UseGuards(ThrottlerGuard)
@@ -29,6 +33,62 @@ export class PortalController {
   @Get('me')
   me(@Request() req: any) {
     return this.auth.me(req.familia.familiaId);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Get('minicursos')
+  listarMinicursos(@Request() req: any) {
+    return this.minicursos.listarDaFamilia(req.familia.tenantId, req.familia.familiaId);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Get('minicursos/:id')
+  abrirMinicurso(@Request() req: any, @Param('id') id: string) {
+    return this.minicursos.abrirDaFamilia(req.familia.tenantId, req.familia.familiaId, id);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Get('minicursos/:id/apresentacao')
+  async apresentacaoMinicurso(@Request() req: any, @Param('id') id: string) {
+    const f = await this.minicursos.apresentacaoDaFamilia(req.familia.tenantId, req.familia.familiaId, id);
+    return new StreamableFile(f.stream, { type: f.mimeType });
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Post('minicursos/:id/respostas')
+  responderMinicurso(@Request() req: any, @Param('id') id: string, @Body('respostas') respostas: unknown) {
+    return this.minicursos.responderDaFamilia(req.familia.tenantId, req.familia.familiaId, id, respostas);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Get('minhas-informacoes')
+  minhasInformacoes(@Request() req: any) {
+    return this.inscrito.minhasInformacoes(req.familia);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Post('codigo')
+  enviarCodigo(@Request() req: any) {
+    return this.inscrito.enviarCodigo(req.familia, req.ip);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Post('codigo/confirmar')
+  confirmarCodigo(@Request() req: any, @Body('codigo') codigo: unknown) {
+    return this.inscrito.confirmarCodigo(req.familia, codigo, req.ip);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Get('documentos')
+  meusDocumentos(@Request() req: any) {
+    return this.inscrito.meusDocumentos(req.familia);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Get('documentos/:id/arquivo')
+  async abrirDocumento(@Request() req: any, @Param('id') id: string) {
+    const f = await this.inscrito.abrirDocumento(req.familia, id, req.ip);
+    return new StreamableFile(f.stream, { type: f.mimeType });
   }
 
   @UseGuards(FamiliaAuthGuard)

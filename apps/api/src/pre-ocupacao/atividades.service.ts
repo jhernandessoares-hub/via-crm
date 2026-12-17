@@ -7,7 +7,7 @@ import { MessagingService } from '../messaging/messaging.service';
 import type { LeadsService } from '../leads/leads.service';
 import type { WhatsappUnofficialService } from '../whatsapp-unofficial/whatsapp-unofficial.service';
 import { resolvePermissions } from '../tenants/permissions.config';
-import { PRE_OCUPACAO_CATEGORIA_LABEL, SituacaoPresenca, situacaoPresenca } from './pre-ocupacao-status.util';
+import { PRE_OCUPACAO_CATEGORIA_LABEL, SituacaoPresenca, dataReposicao, situacaoPresenca } from './pre-ocupacao-status.util';
 import { uploadPreOcupacaoFile } from './pre-ocupacao-upload.util';
 import { CONVITE_TOKEN_VALIDADE_MS, gerarConviteToken, hashConviteToken } from './pre-ocupacao-convite-token.util';
 import { resolvePortalBaseUrl } from './pre-ocupacao-portal-url.util';
@@ -375,7 +375,7 @@ export class AtividadesService {
   async remover(tenantId: string, id: string, role: string | undefined, userId?: string) {
     await this.exigirPermissao(tenantId, role, 'delete');
     const atividade = await this.getAtividadeOrThrow(tenantId, id);
-    const [total, comDados, evidencias] = await Promise.all([
+    const [total, comDados, evidencias, minicursos] = await Promise.all([
       this.prisma.preOcupacaoAtividadeParticipante.count({ where: { atividadeId: id } }),
       this.prisma.preOcupacaoAtividadeParticipante.count({
         where: {
@@ -388,7 +388,11 @@ export class AtividadesService {
         },
       }),
       this.prisma.preOcupacaoAtividadeAnexo.count({ where: { atividadeId: id } }),
+      this.prisma.preOcupacaoMinicurso.count({ where: { atividadeId: id } }),
     ]);
+    if (minicursos > 0) {
+      throw new BadRequestException('Esta atividade tem um minicurso cadastrado e não pode ser excluída.');
+    }
     if (comDados > 0 || evidencias > 0) {
       throw new BadRequestException(
         'Esta atividade já tem presença, resposta de convite ou evidência registrada e não pode ser excluída.',
@@ -649,6 +653,8 @@ export class AtividadesService {
       }),
     ]);
 
+    if (faltas.length > 0) await this.aplicarMinicursosConcluidos(atividadeId);
+
     this.logger.log(`Presença lançada: atividade=${atividadeId} presentes=${presentes.length} faltas=${faltas.length}`);
     await this.audit.log({
       tenantId,
@@ -686,7 +692,7 @@ export class AtividadesService {
   ) {
     const atividade = await this.getAtividadeOrThrow(tenantId, atividadeId);
     const participante = await this.getParticipanteOrThrow(tenantId, atividadeId, familiaId);
-    const reposicaoEm = feita ? this.dataReposicao(dia, atividade.dataAgendada) : null;
+    const reposicaoEm = feita ? dataReposicao(dia, atividade.dataAgendada) : null;
     if (participante.status !== 'FALTOU') {
       throw new BadRequestException('A reposição só vale para família que faltou.');
     }
@@ -718,6 +724,7 @@ export class AtividadesService {
       where: { id: participante.id },
       data: { status: 'FALTOU', marcadoFaltaPor: marcadoFaltaPor || 'desconhecido' },
     });
+    await this.aplicarMinicursosConcluidos(atividadeId);
 
     await this.audit.log({
       tenantId,
@@ -768,17 +775,21 @@ export class AtividadesService {
     });
   }
 
-  /** Dia em que a reposição aconteceu (YYYY-MM-DD, horário de Brasília). Sem dia informado = agora. */
-  private dataReposicao(dia: string | undefined, sessao: Date): Date {
-    if (!dia) return new Date();
-    const data = new Date(`${dia}T12:00:00-03:00`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || Number.isNaN(data.getTime())) {
-      throw new BadRequestException('Data da reposição inválida.');
+  /**
+   * Família que concluiu o minicurso antes de a presença ser lançada: ao virar falta,
+   * a reposição já feita precisa valer.
+   */
+  private async aplicarMinicursosConcluidos(atividadeId: string) {
+    const concluidos = await this.prisma.preOcupacaoMinicursoProgresso.findMany({
+      where: { minicurso: { atividadeId }, concluidoEm: { not: null } },
+      select: { familiaId: true, concluidoEm: true },
+    });
+    for (const c of concluidos) {
+      await this.prisma.preOcupacaoAtividadeParticipante.updateMany({
+        where: { atividadeId, familiaId: c.familiaId, status: 'FALTOU', reposicaoEm: null },
+        data: { reposicaoEm: c.concluidoEm, reposicaoPor: 'Minicurso' },
+      });
     }
-    const diaSP = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-    if (dia > diaSP(new Date())) throw new BadRequestException('A data da reposição não pode ser no futuro.');
-    if (dia < diaSP(sessao)) throw new BadRequestException('A reposição não pode ser antes da atividade.');
-    return data;
   }
 
   // ─── Helpers de isolamento de tenant ────────────────────────────────────────

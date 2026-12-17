@@ -129,3 +129,98 @@ export async function portalAdicionarAndamento(slug: string, id: string, texto: 
   if (file) fd.set("file", file);
   return portalFetch(slug, `/pre-ocupacao-portal/demandas/${id}/andamentos`, { method: "POST", body: fd });
 }
+
+// ─── Minicursos, cadastro e documentos ──────────────────────────────────────
+
+export type PortalMinicursoResumo = {
+  id: string;
+  titulo: string;
+  dataReuniao: string;
+  presenca: "PRESENTE" | "FALTOU" | "REPOSICAO" | "SEM_LANCAMENTO" | null;
+  concluidoEm: string | null;
+};
+
+export type PortalMinicurso = PortalMinicursoResumo & {
+  introducao: string | null;
+  explicacoes: { titulo: string; texto: string }[];
+  temApresentacao: boolean;
+  apresentacaoVista: boolean;
+  perguntas: { id: string; enunciado: string; opcoes: { id: string; texto: string }[] }[];
+};
+
+export type PortalMinicursoResultado = {
+  aprovado: boolean;
+  acertos: number;
+  total: number;
+  reposicaoRegistrada: boolean;
+  resultado: { perguntaId: string; correta: boolean; explicacao: string | null }[];
+};
+
+export type PortalInformacoes = {
+  liberado: boolean;
+  nome: string;
+  cpf: string | null;
+  telefone: string | null;
+  participantes: { id: string; nome: string; classificacao: string | null; cpf: string | null; telefone: string | null }[];
+};
+
+export type PortalDocumentos = {
+  liberado: boolean;
+  documentos: { id: string; nome: string; criadoEm: string }[];
+};
+
+export async function portalListarMinicursos(slug: string): Promise<PortalMinicursoResumo[]> {
+  return portalFetch(slug, `/pre-ocupacao-portal/minicursos`);
+}
+
+export async function portalAbrirMinicurso(slug: string, id: string): Promise<PortalMinicurso> {
+  return portalFetch(slug, `/pre-ocupacao-portal/minicursos/${id}`);
+}
+
+export async function portalResponderMinicurso(
+  slug: string,
+  id: string,
+  respostas: Record<string, string>,
+): Promise<PortalMinicursoResultado> {
+  return portalFetch(slug, `/pre-ocupacao-portal/minicursos/${id}/respostas`, {
+    method: "POST",
+    body: JSON.stringify({ respostas }),
+  });
+}
+
+export async function portalMinhasInformacoes(slug: string): Promise<PortalInformacoes> {
+  return portalFetch(slug, `/pre-ocupacao-portal/minhas-informacoes`);
+}
+
+export async function portalMeusDocumentos(slug: string): Promise<PortalDocumentos> {
+  return portalFetch(slug, `/pre-ocupacao-portal/documentos`);
+}
+
+export async function portalEnviarCodigo(slug: string): Promise<{ telefone: string }> {
+  return portalFetch(slug, `/pre-ocupacao-portal/codigo`, { method: "POST" });
+}
+
+export async function portalConfirmarCodigo(slug: string, codigo: string): Promise<{ liberadoAte: string }> {
+  return portalFetch(slug, `/pre-ocupacao-portal/codigo/confirmar`, { method: "POST", body: JSON.stringify({ codigo }) });
+}
+
+/**
+ * Abre um PDF protegido em outra aba. A aba nasce já no clique porque, depois do
+ * download, o navegador do celular bloquearia a janela.
+ */
+export async function portalAbrirArquivo(slug: string, path: string) {
+  const janela = window.open("", "_blank");
+  try {
+    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${getPortalToken(slug)}` } });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message ?? "Não foi possível abrir o arquivo.");
+    }
+    const url = URL.createObjectURL(await res.blob());
+    if (janela) janela.location.href = url;
+    else window.location.href = url;
+  } catch (e) {
+    janela?.close();
+    throw e;
+  }
+}

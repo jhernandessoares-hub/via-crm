@@ -12,6 +12,8 @@ function buildPrismaMock() {
     preOcupacaoAtividadeParticipante: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
     preOcupacaoAtividadeAnexo: { create: jest.fn(), count: jest.fn().mockResolvedValue(0) },
     preOcupacaoParticipanteAnexo: { create: jest.fn() },
+    preOcupacaoMinicurso: { count: jest.fn().mockResolvedValue(0) },
+    preOcupacaoMinicursoProgresso: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
   };
 }

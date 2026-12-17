@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { PreOcupacaoModule } from '../pre-ocupacao.module';
+import { LeadDocumentsModule } from '../../lead-documents/lead-documents.module';
+import { PortalInscritoService } from './portal-inscrito.service';
 import { FamiliaAuthGuard } from './familia-auth.guard';
 import { PortalAuthService } from './portal-auth.service';
 import { PortalDemandasService } from './portal-demandas.service';
@@ -14,8 +16,8 @@ import { AssembleiaPublicoController } from './assembleia-publico.controller';
 import { AssembleiaPublicoService } from './assembleia-publico.service';
 
 @Module({
-  imports: [PrismaModule, PreOcupacaoModule, JwtModule.register({ secret: process.env.JWT_SECRET })],
+  imports: [PrismaModule, PreOcupacaoModule, LeadDocumentsModule, JwtModule.register({ secret: process.env.JWT_SECRET })],
   controllers: [PortalController, ConviteController, QuestionarioPublicoController, AssembleiaPublicoController],
-  providers: [FamiliaAuthGuard, PortalAuthService, PortalDemandasService, ConviteService, QuestionarioPublicoService, AssembleiaPublicoService],
+  providers: [FamiliaAuthGuard, PortalAuthService, PortalDemandasService, ConviteService, QuestionarioPublicoService, AssembleiaPublicoService, PortalInscritoService],
 })
 export class PreOcupacaoPortalModule {}

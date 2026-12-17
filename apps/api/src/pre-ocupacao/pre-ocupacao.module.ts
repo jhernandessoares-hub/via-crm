@@ -23,6 +23,8 @@ import { AssembleiasController } from './assembleias.controller';
 import { AssembleiasService } from './assembleias.service';
 import { AssembleiaConvocacaoService } from './assembleia-convocacao.service';
 import { AssembleiaConvocacaoWorker } from './assembleia-convocacao.worker';
+import { MinicursosController } from './minicursos.controller';
+import { MinicursosService } from './minicursos.service';
 import { GruposWhatsappController } from './grupos-whatsapp.controller';
 import { GruposWhatsappService } from './grupos-whatsapp.service';
 
@@ -37,6 +39,7 @@ import { GruposWhatsappService } from './grupos-whatsapp.service';
     QuestionariosController,
     AssembleiasController,
     GruposWhatsappController,
+    MinicursosController,
   ],
   providers: [
     AddonGuard,
@@ -54,7 +57,8 @@ import { GruposWhatsappService } from './grupos-whatsapp.service';
     AssembleiaConvocacaoService,
     AssembleiaConvocacaoWorker,
     GruposWhatsappService,
+    MinicursosService,
   ],
-  exports: [FamiliasService, AtividadesService, DemandasService, QuestionarioEnvioService, AssembleiasService],
+  exports: [FamiliasService, AtividadesService, DemandasService, QuestionarioEnvioService, AssembleiasService, MinicursosService],
 })
 export class PreOcupacaoModule {}
