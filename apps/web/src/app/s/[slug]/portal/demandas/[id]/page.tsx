@@ -1,20 +1,19 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import {
   DEMANDA_TIPO_LABEL,
   PortalDemanda,
-  getPortalToken,
   portalAdicionarAndamento,
   portalDetalheDemanda,
 } from "@/lib/portal-familia.service";
+import { PortalShell } from "../../_components/PortalShell";
 
 export default function PortalFamiliaDemandaDetalhePage() {
   const params = useParams<{ slug: string; id: string }>();
   const slug = params.slug as string;
   const id = params.id as string;
-  const router = useRouter();
 
   const [demanda, setDemanda] = useState<PortalDemanda | null>(null);
   const [texto, setTexto] = useState("");
@@ -35,10 +34,6 @@ export default function PortalFamiliaDemandaDetalhePage() {
   }
 
   useEffect(() => {
-    if (!getPortalToken(slug)) {
-      router.replace(`/s/${slug}/portal/login`);
-      return;
-    }
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, id]);
@@ -60,25 +55,19 @@ export default function PortalFamiliaDemandaDetalhePage() {
     }
   }
 
-  if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">Carregando...</div>;
-  }
-  if (!demanda) {
+  const voltar = { href: `/s/${slug}/portal/solicitacoes`, rotulo: "Minhas solicitações" };
+  if (loading || !demanda) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 text-center text-sm text-red-700">
-        {error ?? "Solicitação não encontrada."}
-      </div>
+      <PortalShell slug={slug} voltar={voltar}>
+        <p className={`text-base ${loading ? "text-slate-500" : "text-red-700"}`}>
+          {loading ? "Carregando..." : (error ?? "Solicitação não encontrada.")}
+        </p>
+      </PortalShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-10">
-      <div className="mx-auto max-w-lg space-y-6">
-        <div>
-          <button onClick={() => router.push(`/s/${slug}/portal`)} className="text-sm font-medium text-slate-500 hover:text-slate-950">
-            ← Voltar
-          </button>
-        </div>
+    <PortalShell slug={slug} voltar={voltar}>
 
         <div className="rounded-[1.5rem] border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between">
@@ -94,9 +83,9 @@ export default function PortalFamiliaDemandaDetalhePage() {
           <p className="mt-1 text-xs text-slate-500">
             {DEMANDA_TIPO_LABEL[demanda.tipo]} · {new Date(demanda.abertaEm).toLocaleDateString("pt-BR")}
           </p>
-          {demanda.observacoes && <p className="mt-3 text-sm text-slate-700">{demanda.observacoes}</p>}
+          {demanda.observacoes && <p className="mt-3 text-base text-slate-700">{demanda.observacoes}</p>}
           {demanda.status === "ENCERRADA" && demanda.resolucao && (
-            <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
+            <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-base text-slate-700">
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Retorno</p>
               {demanda.resolucao}
             </div>
@@ -106,7 +95,7 @@ export default function PortalFamiliaDemandaDetalhePage() {
         {demanda.andamentos && demanda.andamentos.length > 0 && (
           <div className="space-y-3">
             {demanda.andamentos.map((a) => (
-              <div key={a.id} className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+              <div key={a.id} className="rounded-2xl border border-slate-200 bg-white p-4 text-base">
                 <p className="text-slate-700">{a.texto}</p>
                 {a.anexos.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -131,14 +120,14 @@ export default function PortalFamiliaDemandaDetalhePage() {
 
         {demanda.status === "ABERTA" && (
           <form onSubmit={handleSubmit} className="rounded-[1.5rem] border border-slate-200 bg-white p-6 shadow-sm space-y-3">
-            {error && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
+            {error && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-base text-red-700">{error}</div>}
             <textarea
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
               rows={3}
               disabled={sending}
               placeholder="Escreva uma mensagem"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-950 disabled:opacity-50"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-base outline-none focus:border-slate-950 disabled:opacity-50"
             />
             <input
               type="file"
@@ -149,13 +138,12 @@ export default function PortalFamiliaDemandaDetalhePage() {
             <button
               type="submit"
               disabled={sending || (!texto.trim() && !file)}
-              className="w-full rounded-full bg-slate-950 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
+              className="w-full rounded-full bg-slate-950 py-2.5 text-base font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
             >
               {sending ? "Enviando..." : "Enviar"}
             </button>
           </form>
         )}
-      </div>
-    </div>
+    </PortalShell>
   );
 }

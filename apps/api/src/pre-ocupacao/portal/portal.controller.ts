@@ -61,6 +61,12 @@ export class PortalController {
   }
 
   @UseGuards(FamiliaAuthGuard)
+  @Get('reunioes')
+  reunioes(@Request() req: any) {
+    return this.inscrito.reunioes(req.familia);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
   @Get('minhas-informacoes')
   minhasInformacoes(@Request() req: any) {
     return this.inscrito.minhasInformacoes(req.familia);

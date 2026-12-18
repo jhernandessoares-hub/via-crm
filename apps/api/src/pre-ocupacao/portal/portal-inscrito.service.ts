@@ -7,6 +7,7 @@ import { AuditService } from '../../audit/audit.service';
 import { LeadDocumentsService } from '../../lead-documents/lead-documents.service';
 import type { LeadsService } from '../../leads/leads.service';
 import { hashConviteToken } from '../pre-ocupacao-convite-token.util';
+import { PRE_OCUPACAO_CATEGORIA_LABEL, situacaoPresenca } from '../pre-ocupacao-status.util';
 import type { FamiliaPortalRequestContext } from './familia-auth.guard';
 
 const MINUTO = 60_000;
@@ -54,6 +55,46 @@ export class PortalInscritoService {
   private async getLeadsService(): Promise<LeadsService> {
     const { LeadsService: Cls } = await import('../../leads/leads.service.js');
     return this.moduleRef.get(Cls, { strict: false });
+  }
+
+  /**
+   * Todas as reuniões do calendário, para toda família logada, com a situação dela em
+   * cada uma e o minicurso de reposição quando estiver publicado.
+   */
+  async reunioes(f: FamiliaPortalRequestContext) {
+    const atividades = await this.prisma.preOcupacaoAtividade.findMany({
+      where: { tenantId: f.tenantId },
+      orderBy: { dataAgendada: 'desc' },
+      select: {
+        id: true,
+        titulo: true,
+        categoria: true,
+        dataAgendada: true,
+        local: true,
+        participantes: { where: { familiaId: f.familiaId }, select: { status: true, reposicaoEm: true } },
+        minicurso: {
+          select: {
+            id: true,
+            status: true,
+            progressos: { where: { familiaId: f.familiaId }, select: { concluidoEm: true } },
+          },
+        },
+      },
+    });
+    const agora = new Date();
+    return atividades.map((a) => {
+      const p = a.participantes[0];
+      const m = a.minicurso?.status === 'PUBLICADO' ? a.minicurso : null;
+      return {
+        id: a.id,
+        titulo: a.titulo || PRE_OCUPACAO_CATEGORIA_LABEL[a.categoria] || 'Reunião',
+        tema: PRE_OCUPACAO_CATEGORIA_LABEL[a.categoria] || null,
+        data: a.dataAgendada,
+        local: a.local,
+        situacao: a.dataAgendada > agora ? 'AGENDADA' : p ? situacaoPresenca(p) : 'SEM_LANCAMENTO',
+        minicurso: m ? { id: m.id, concluidoEm: m.progressos[0]?.concluidoEm ?? null } : null,
+      };
+    });
   }
 
   async minhasInformacoes(f: FamiliaPortalRequestContext) {

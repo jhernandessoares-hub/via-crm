@@ -101,3 +101,31 @@ describe('PortalInscritoService', () => {
     expect((await svc.confirmarCodigo(f, '123456')).liberadoAte.getTime()).toBeGreaterThan(Date.now());
   });
 });
+
+describe('PortalInscritoService.reunioes', () => {
+  it('lista toda reunião para a família, com a situação dela e só minicurso publicado', async () => {
+    const passado = new Date('2026-11-28T13:00:00Z');
+    const futuro = new Date(Date.now() + 86_400_000);
+    const findMany = jest.fn().mockResolvedValue([
+      { id: 'a3', titulo: null, categoria: 'GERACAO_RENDA', dataAgendada: futuro, local: null, participantes: [], minicurso: null },
+      {
+        id: 'a2', titulo: 'Reunião 2', categoria: 'ORGANIZACAO_CONDOMINIAL', dataAgendada: passado, local: 'Salão',
+        participantes: [{ status: 'FALTOU', reposicaoEm: null }],
+        minicurso: { id: 'm2', status: 'PUBLICADO', progressos: [] },
+      },
+      {
+        id: 'a1', titulo: 'Reunião 1', categoria: 'REUNIAO_ORIENTACAO', dataAgendada: passado, local: null,
+        participantes: [], minicurso: { id: 'm1', status: 'RASCUNHO', progressos: [] },
+      },
+    ]);
+    const svc = new PortalInscritoService({ preOcupacaoAtividade: { findMany } } as any, {} as any, {} as any, {} as any);
+    const r = await svc.reunioes({ familiaId: 'f1', tenantId: 't1', leadId: 'l1', jti: 'j1', nomeFamilia: 'Ana' });
+    expect(findMany.mock.calls[0][0].where).toEqual({ tenantId: 't1' });
+    expect(r.map((x) => [x.id, x.situacao, x.minicurso?.id ?? null])).toEqual([
+      ['a3', 'AGENDADA', null],
+      ['a2', 'FALTOU', 'm2'],
+      ['a1', 'SEM_LANCAMENTO', null],
+    ]);
+    expect(r[0].titulo).toContain('Geração de Renda');
+  });
+});

@@ -156,6 +156,20 @@ export type PortalMinicursoResultado = {
   resultado: { perguntaId: string; correta: boolean; explicacao: string | null }[];
 };
 
+export type PortalReuniao = {
+  id: string;
+  titulo: string;
+  tema: string | null;
+  data: string;
+  local: string | null;
+  situacao: "PRESENTE" | "FALTOU" | "REPOSICAO" | "SEM_LANCAMENTO" | "AGENDADA";
+  minicurso: { id: string; concluidoEm: string | null } | null;
+};
+
+export async function portalReunioes(slug: string): Promise<PortalReuniao[]> {
+  return portalFetch(slug, `/pre-ocupacao-portal/reunioes`);
+}
+
 export type PortalInformacoes = {
   liberado: boolean;
   nome: string;

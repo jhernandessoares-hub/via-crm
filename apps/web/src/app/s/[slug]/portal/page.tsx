@@ -2,107 +2,92 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import {
-  DEMANDA_TIPO_LABEL,
-  PortalDemanda,
-  PortalMinicursoResumo,
-  clearPortalToken,
-  getPortalToken,
-  portalListarDemandas,
-  portalListarMinicursos,
-  portalMe,
-} from "@/lib/portal-familia.service";
-import { PortalShell, cartao, dataBr } from "./_components/PortalShell";
-import { SeloMinicurso } from "./_components/SeloMinicurso";
+import { useParams } from "next/navigation";
+import { CalendarCheck, FileText, MessageSquare, UserRound } from "lucide-react";
+import { PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
+import { Aviso, PortalShell, cartao, usePortalFamilia } from "./_components/PortalShell";
+import { CartaoReuniao } from "./_components/Reunioes";
 
-export default function PortalFamiliaDashboardPage() {
+export default function PortalFamiliaInicioPage() {
   const { slug } = useParams<{ slug: string }>();
-  const router = useRouter();
+  return (
+    <PortalShell slug={slug}>
+      <Inicio slug={slug} />
+    </PortalShell>
+  );
+}
 
-  const [nome, setNome] = useState<string | null>(null);
+function Inicio({ slug }: { slug: string }) {
+  const { nome } = usePortalFamilia();
+  const [reunioes, setReunioes] = useState<PortalReuniao[] | null>(null);
   const [demandas, setDemandas] = useState<PortalDemanda[]>([]);
-  const [minicursos, setMinicursos] = useState<PortalMinicursoResumo[] | null>([]);
+  const [erro, setErro] = useState(false);
+  const base = `/s/${slug}/portal`;
 
   useEffect(() => {
-    if (!getPortalToken(slug)) return; // o PortalShell leva ao login
-    (async () => {
-      try {
-        const [me, lista, cursos] = await Promise.all([
-          portalMe(slug),
-          portalListarDemandas(slug),
-          portalListarMinicursos(slug).catch(() => null), // falha aqui não derruba o login
-        ]);
-        setDemandas(lista);
-        setMinicursos(cursos);
-        setNome(me.lead.nome);
-      } catch {
-        clearPortalToken(slug);
-        router.replace(`/s/${slug}/portal/login`);
-      }
-    })();
-  }, [slug, router]);
+    portalReunioes(slug).then(setReunioes).catch(() => setErro(true));
+    portalListarDemandas(slug).then(setDemandas).catch(() => undefined);
+  }, [slug]);
 
-  if (nome === null) {
-    return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">Carregando...</div>;
-  }
+  const faltas = (reunioes ?? []).filter((r) => r.situacao === "FALTOU");
+  const proxima = (reunioes ?? []).filter((r) => r.situacao === "AGENDADA").at(-1);
+  const abertas = demandas.filter((d) => d.status === "ABERTA").length;
+
+  const secoes = [
+    { href: `${base}/presencas`, icone: CalendarCheck, titulo: "Presenças em reuniões", texto: "Veja todas as reuniões, se sua presença foi registrada e faça a reposição online das que perdeu." },
+    { href: `${base}/solicitacoes`, icone: MessageSquare, titulo: "Minhas solicitações", texto: "Tire dúvidas, faça pedidos e acompanhe as respostas da equipe." },
+    { href: `${base}/informacoes`, icone: UserRound, titulo: "Minhas informações", texto: "Confira seu nome, CPF, telefone e quem participa do seu contrato." },
+    { href: `${base}/documentos`, icone: FileText, titulo: "Meus documentos", texto: "Abra a cópia do seu contrato quando quiser." },
+  ];
 
   return (
-    <PortalShell slug={slug} titulo={`Olá, ${nome}`}>
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-slate-950">Minicursos das reuniões</h2>
-        {minicursos === null && (
-          <div className={`${cartao} text-sm text-slate-600`}>Não foi possível carregar os minicursos. Atualize a página.</div>
-        )}
-        {minicursos?.length === 0 && (
-          <div className={`${cartao} text-sm text-slate-600`}>Nenhum minicurso disponível no momento.</div>
-        )}
-        {minicursos?.map((c) => (
-          <Link
-            key={c.id}
-            href={`/s/${slug}/portal/minicursos/${c.id}`}
-            className={`block ${cartao} transition hover:border-slate-400`}
-          >
-            <p className="text-base font-semibold text-slate-950">{c.titulo}</p>
-            <p className="mb-3 mt-1 text-sm text-slate-500">Reunião de {dataBr(c.dataReuniao)}</p>
-            <SeloMinicurso curso={c} />
-          </Link>
-        ))}
+    <>
+      <section className="rounded-2xl bg-slate-950 p-6 text-white sm:p-8">
+        <p className="text-base text-slate-300">Boas-vindas ao Portal da Família</p>
+        <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Olá, {nome}!</h1>
+        <p className="mt-3 text-base leading-relaxed text-slate-200">
+          Este é o seu espaço junto à equipe do trabalho social do SIM José Bonifácio. Aqui você acompanha as reuniões,
+          repõe as que perdeu sem sair de casa, fala com a equipe e consulta seu cadastro e seu contrato.
+        </p>
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-slate-950">Solicitações de atendimento</h2>
-        <Link
-          href={`/s/${slug}/portal/nova`}
-          className="block w-full rounded-full bg-slate-950 py-3 text-center text-base font-semibold text-white transition hover:bg-slate-800"
-        >
-          Nova solicitação
-        </Link>
-        {demandas.length === 0 && (
-          <div className={`${cartao} text-sm text-slate-600`}>Você ainda não tem nenhuma solicitação registrada.</div>
+        <h2 className="text-xl font-semibold text-slate-950">O que precisa da sua atenção</h2>
+        {erro && <Aviso>Não foi possível carregar suas reuniões. Atualize a página.</Aviso>}
+        {reunioes && faltas.length === 0 && (
+          <div className={`${cartao} text-base text-slate-700`}>
+            <span className="font-semibold text-emerald-700">Tudo em dia.</span> Você não tem reunião para repor.
+          </div>
         )}
-        {demandas.map((d) => (
-          <Link
-            key={d.id}
-            href={`/s/${slug}/portal/demandas/${d.id}`}
-            className={`block ${cartao} transition hover:border-slate-400`}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-base font-semibold text-slate-950">{d.titulo}</p>
-              <span
-                className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium ${
-                  d.status === "ABERTA" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                {d.status === "ABERTA" ? "Em aberto" : "Encerrada"}
-              </span>
-            </div>
-            <p className="mt-1 text-sm text-slate-500">
-              {DEMANDA_TIPO_LABEL[d.tipo]} · {dataBr(d.abertaEm)}
-            </p>
-          </Link>
+        {faltas.map((r) => (
+          <CartaoReuniao key={r.id} slug={slug} r={r} />
         ))}
+        {abertas > 0 && (
+          <Link href={`${base}/solicitacoes`} className={`block ${cartao} text-base text-slate-700 hover:border-slate-400`}>
+            Você tem <strong>{abertas}</strong> {abertas === 1 ? "solicitação em aberto" : "solicitações em aberto"}. Toque para acompanhar.
+          </Link>
+        )}
       </section>
-    </PortalShell>
+
+      {proxima && (
+        <section className="space-y-3">
+          <h2 className="text-xl font-semibold text-slate-950">Próxima reunião</h2>
+          <CartaoReuniao slug={slug} r={proxima} />
+        </section>
+      )}
+
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold text-slate-950">Para que serve este portal</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {secoes.map(({ href, icone: Icone, titulo, texto }) => (
+            <Link key={href} href={href} className={`${cartao} block transition hover:border-slate-400`}>
+              <Icone className="h-7 w-7 text-slate-950" aria-hidden />
+              <p className="mt-3 text-lg font-semibold text-slate-950">{titulo}</p>
+              <p className="mt-1 text-base text-slate-600">{texto}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </>
   );
 }

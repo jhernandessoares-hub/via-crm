@@ -57,7 +57,7 @@ export default function PortalMinicursoPage() {
   const completo = !!curso && curso.perguntas.every((p) => respostas[p.id]);
 
   return (
-    <PortalShell slug={slug} titulo={curso?.titulo ?? "Minicurso"}>
+    <PortalShell slug={slug} titulo={curso?.titulo ?? "Conteúdo da reunião"} voltar={{ href: `/s/${slug}/portal/presencas`, rotulo: "Presenças em reuniões" }}>
       {!curso && !erro && <p className="text-sm text-slate-500">Carregando...</p>}
       {curso && (
         <>
@@ -137,7 +137,7 @@ export default function PortalMinicursoPage() {
                   }`}
                 >
                   {resultado.aprovado
-                    ? `Parabéns, você concluiu o minicurso!${resultado.reposicaoRegistrada ? " Sua falta nesta reunião foi reposta." : ""}`
+                    ? `Parabéns, você concluiu esta etapa!${resultado.reposicaoRegistrada ? " Sua falta nesta reunião foi reposta." : ""}`
                     : `Você acertou ${resultado.acertos} de ${resultado.total}. Corrija as marcadas e envie de novo.`}
                 </div>
               )}
