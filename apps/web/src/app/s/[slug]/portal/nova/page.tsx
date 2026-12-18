@@ -39,17 +39,17 @@ export default function PortalFamiliaNovaDemandaPage() {
   return (
     <PortalShell slug={slug} titulo="Nova solicitação" voltar={{ href: `/s/${slug}/portal/solicitacoes`, rotulo: "Minhas solicitações" }}>
 
-        <form onSubmit={handleSubmit} className="rounded-[1.5rem] border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+        <form onSubmit={handleSubmit} className="rounded-[1.5rem] border border-[var(--p-borda)] bg-[var(--p-cartao)] p-6 shadow-sm space-y-4">
           {error && (
             <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-base text-red-700">{error}</div>
           )}
           <div className="space-y-1.5">
-            <label className="text-base font-medium text-slate-700">Tipo</label>
+            <label className="text-base font-medium text-[var(--p-suave)]">Tipo</label>
             <select
               value={tipo}
               onChange={(e) => setTipo(e.target.value as DemandaTipo)}
               disabled={loading}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-base outline-none focus:border-slate-950 disabled:opacity-50"
+              className="w-full rounded-xl border border-[var(--p-borda)] px-3 py-2.5 text-base outline-none focus:border-[var(--p-destaque)] disabled:opacity-50"
             >
               {TIPOS.map((t) => (
                 <option key={t} value={t}>
@@ -60,32 +60,32 @@ export default function PortalFamiliaNovaDemandaPage() {
           </div>
           {tipo === "OUTRO" && (
             <div className="space-y-1.5">
-              <label className="text-base font-medium text-slate-700">Título</label>
+              <label className="text-base font-medium text-[var(--p-suave)]">Título</label>
               <input
                 value={tituloPersonalizado}
                 onChange={(e) => setTituloPersonalizado(e.target.value)}
                 required
                 disabled={loading}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-base outline-none focus:border-slate-950 disabled:opacity-50"
+                className="w-full rounded-xl border border-[var(--p-borda)] px-3 py-2.5 text-base outline-none focus:border-[var(--p-destaque)] disabled:opacity-50"
                 placeholder="Descreva em poucas palavras"
               />
             </div>
           )}
           <div className="space-y-1.5">
-            <label className="text-base font-medium text-slate-700">Detalhes (opcional)</label>
+            <label className="text-base font-medium text-[var(--p-suave)]">Detalhes (opcional)</label>
             <textarea
               value={observacoes}
               onChange={(e) => setObservacoes(e.target.value)}
               rows={4}
               disabled={loading}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-base outline-none focus:border-slate-950 disabled:opacity-50"
+              className="w-full rounded-xl border border-[var(--p-borda)] px-3 py-2.5 text-base outline-none focus:border-[var(--p-destaque)] disabled:opacity-50"
               placeholder="Conte com mais detalhes o que você precisa"
             />
           </div>
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-full bg-slate-950 py-2.5 text-base font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
+            className="w-full rounded-full bg-[var(--p-destaque)] py-2.5 text-base font-semibold text-[var(--p-destaque-texto)] transition hover:opacity-90 disabled:opacity-60"
           >
             {loading ? "Enviando..." : "Enviar solicitação"}
           </button>

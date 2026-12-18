@@ -15,6 +15,12 @@ function montar(liberadoAte: Date | null = null) {
         cpf: '11144477735',
         telefone: '5511988879000',
         participantes: [{ id: 'p', nome: 'Beto', classificacao: 'CONJUGE', cpf: '52998224725', telefone: null }],
+        developmentUnits: [
+          {
+            nome: '34', andar: 3, quartos: 2, areaM2: 43.5, pne: false,
+            tower: { nome: 'Bloco A' }, development: { nome: 'SIM José Bonifácio', endereco: null },
+          },
+        ],
       }),
     },
     leadDocument: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn() },
@@ -44,6 +50,7 @@ describe('PortalInscritoService', () => {
   it('esconde CPF e telefone até confirmar o código', async () => {
     const r = await montar().svc.minhasInformacoes(f);
     expect(r).toMatchObject({ liberado: false, cpf: '***.***.777-35', telefone: '*****-9000' });
+    expect(r.unidades).toEqual([expect.objectContaining({ torre: 'Bloco A', unidade: '34', andar: 3 })]);
     expect(JSON.stringify(r)).not.toContain('52998224725');
     const completo = await montar(daquiAPouco()).svc.minhasInformacoes(f);
     expect(completo.participantes[0].cpf).toBe('52998224725');
@@ -57,7 +64,7 @@ describe('PortalInscritoService', () => {
     }
   });
 
-  it('só entrega contrato do próprio lead', async () => {
+  it('só entrega documento do próprio lead, e das evidências só o contrato', async () => {
     const { svc, prisma, documentos } = montar(daquiAPouco());
     prisma.leadDocument.findFirst.mockResolvedValue(null);
     await expect(svc.abrirDocumento(f, 'rg-ou-de-outro')).rejects.toThrow(NotFoundException);
@@ -65,7 +72,7 @@ describe('PortalInscritoService', () => {
       id: 'rg-ou-de-outro',
       leadId: 'l1',
       tenantId: 't1',
-      nome: { in: DOCUMENTOS_DO_PORTAL },
+      OR: [{ tipo: { not: 'EVIDENCIA_TRANSICAO' } }, { nome: { in: DOCUMENTOS_DO_PORTAL } }],
     });
     expect(documentos.viewDocument).not.toHaveBeenCalled();
   });

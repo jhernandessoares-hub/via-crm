@@ -19,7 +19,7 @@ const LIBERADO_MS = 60 * MINUTO;
 
 /**
  * Nomes gravados pela equipe ao subir o contrato (ver EvidenceUploadModal no web).
- * Lista fechada de propósito: RG, renda e demais documentos do lead nunca vão ao portal.
+ * Das evidências de etapa, só o contrato vai ao portal: as demais são registro interno.
  */
 export const DOCUMENTOS_DO_PORTAL = ['Contrato de financiamento registrado', 'Contrato de financiamento assinado'];
 
@@ -111,6 +111,18 @@ export class PortalInscritoService {
             select: { id: true, nome: true, classificacao: true, cpf: true, telefone: true },
             orderBy: { sortOrder: 'asc' },
           },
+          developmentUnits: {
+            where: { ativo: true },
+            select: {
+              nome: true,
+              andar: true,
+              quartos: true,
+              areaM2: true,
+              pne: true,
+              tower: { select: { nome: true } },
+              development: { select: { nome: true, endereco: true } },
+            },
+          },
         },
       }),
     ]);
@@ -122,6 +134,16 @@ export class PortalInscritoService {
       nome: lead.nomeCorreto || lead.nome,
       cpf: cpf(lead.cpf),
       telefone: telefone(lead.telefone),
+      unidades: lead.developmentUnits.map((u) => ({
+        empreendimento: u.development.nome,
+        endereco: u.development.endereco,
+        torre: u.tower.nome,
+        unidade: u.nome,
+        andar: u.andar,
+        quartos: u.quartos,
+        areaM2: u.areaM2,
+        pne: u.pne,
+      })),
       participantes: lead.participantes.map((p) => ({
         id: p.id,
         nome: p.nome,
@@ -137,8 +159,8 @@ export class PortalInscritoService {
       this.estaLiberado(f.jti),
       this.prisma.leadDocument.findMany({
         where: this.filtroDocumentos(f),
-        select: { id: true, nome: true, criadoEm: true },
-        orderBy: { criadoEm: 'desc' },
+        select: { id: true, nome: true, tipo: true, participanteNome: true, criadoEm: true },
+        orderBy: [{ tipo: 'asc' }, { criadoEm: 'desc' }],
       }),
     ]);
     return { liberado, documentos };
@@ -243,7 +265,8 @@ export class PortalInscritoService {
     return {
       leadId: f.leadId,
       tenantId: f.tenantId,
-      nome: { in: DOCUMENTOS_DO_PORTAL },
+      OR: [{ tipo: { not: 'EVIDENCIA_TRANSICAO' } }, { nome: { in: DOCUMENTOS_DO_PORTAL } }],
+      naoAplicavel: false,
       status: 'ENVIADO',
       publicId: { not: null },
     };

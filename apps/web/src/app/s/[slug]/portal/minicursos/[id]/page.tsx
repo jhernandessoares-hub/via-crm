@@ -58,19 +58,19 @@ export default function PortalMinicursoPage() {
 
   return (
     <PortalShell slug={slug} titulo={curso?.titulo ?? "Conteúdo da reunião"} voltar={{ href: `/s/${slug}/portal/presencas`, rotulo: "Presenças em reuniões" }}>
-      {!curso && !erro && <p className="text-sm text-slate-500">Carregando...</p>}
+      {!curso && !erro && <p className="text-base text-[var(--p-suave)]">Carregando...</p>}
       {curso && (
         <>
           <div className="space-y-2">
-            <p className="text-sm text-slate-600">Reunião de {dataBr(curso.dataReuniao)}</p>
+            <p className="text-base text-[var(--p-suave)]">Reunião de {dataBr(curso.dataReuniao)}</p>
             <SeloMinicurso curso={curso} />
-            {curso.introducao && <p className="whitespace-pre-line text-base text-slate-700">{curso.introducao}</p>}
+            {curso.introducao && <p className="whitespace-pre-line text-base text-[var(--p-suave)]">{curso.introducao}</p>}
           </div>
 
           {curso.temApresentacao && (
             <section className={`${cartao} space-y-3`}>
-              <h2 className="text-lg font-semibold text-slate-950">1. Veja a apresentação</h2>
-              <p className="text-base text-slate-600">É a mesma que foi usada na reunião.</p>
+              <h2 className="text-lg font-semibold text-[var(--p-texto)]">1. Veja a apresentação</h2>
+              <p className="text-base text-[var(--p-suave)]">É a mesma que foi usada na reunião.</p>
               <button onClick={abrirApresentacao} disabled={ocupado} className={botaoCheio}>
                 {vista ? "Abrir de novo" : "Abrir apresentação"}
               </button>
@@ -78,19 +78,19 @@ export default function PortalMinicursoPage() {
           )}
 
           <section className={`${cartao} space-y-5`}>
-            <h2 className="text-lg font-semibold text-slate-950">{curso.temApresentacao ? "2. " : "1. "}Leia as explicações</h2>
+            <h2 className="text-lg font-semibold text-[var(--p-texto)]">{curso.temApresentacao ? "2. " : "1. "}Leia as explicações</h2>
             {curso.explicacoes.map((e, i) => (
               <div key={i}>
-                {e.titulo && <h3 className="text-base font-semibold text-slate-950">{e.titulo}</h3>}
-                <p className="mt-1 whitespace-pre-line text-base leading-relaxed text-slate-700">{e.texto}</p>
+                {e.titulo && <h3 className="text-base font-semibold text-[var(--p-texto)]">{e.titulo}</h3>}
+                <p className="mt-1 whitespace-pre-line text-base leading-relaxed text-[var(--p-suave)]">{e.texto}</p>
               </div>
             ))}
           </section>
 
           <section className={`${cartao} space-y-6`}>
             <div>
-              <h2 className="text-lg font-semibold text-slate-950">{curso.temApresentacao ? "3. " : "2. "}Responda as perguntas</h2>
-              <p className="mt-1 text-base text-slate-600">
+              <h2 className="text-lg font-semibold text-[var(--p-texto)]">{curso.temApresentacao ? "3. " : "2. "}Responda as perguntas</h2>
+              <p className="mt-1 text-base text-[var(--p-suave)]">
                 {vista ? "Se errar, você pode tentar de novo quantas vezes quiser." : "Abra a apresentação para liberar as perguntas."}
               </p>
             </div>
@@ -99,12 +99,12 @@ export default function PortalMinicursoPage() {
                 const r = situacao(p.id);
                 return (
                   <fieldset key={p.id} disabled={ocupado || resultado?.aprovado} className="space-y-2">
-                    <legend className="mb-2 text-base font-medium text-slate-950">{i + 1}. {p.enunciado}</legend>
+                    <legend className="mb-2 text-base font-medium text-[var(--p-texto)]">{i + 1}. {p.enunciado}</legend>
                     {p.opcoes.map((o) => (
                       <label
                         key={o.id}
                         className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-base ${
-                          respostas[p.id] === o.id ? "border-slate-950 bg-slate-50" : "border-slate-200"
+                          respostas[p.id] === o.id ? "border-[var(--p-destaque)] bg-[var(--p-fundo)]" : "border-[var(--p-borda)]"
                         }`}
                       >
                         <input
@@ -117,11 +117,11 @@ export default function PortalMinicursoPage() {
                             setResultado(null);
                           }}
                         />
-                        <span className="text-slate-800">{o.texto}</span>
+                        <span className="text-[var(--p-texto)]">{o.texto}</span>
                       </label>
                     ))}
                     {r && (
-                      <p className={`text-sm font-medium ${r.correta ? "text-emerald-700" : "text-red-700"}`}>
+                      <p className={`text-base font-medium ${r.correta ? "text-emerald-700" : "text-red-700"}`}>
                         {r.correta ? `Certa! ${r.explicacao ?? ""}` : "Não é essa. Leia de novo e escolha outra."}
                       </p>
                     )}

@@ -14,11 +14,11 @@ export function SeloMinicurso({ curso }: { curso: PortalMinicursoResumo }) {
   if (curso.concluidoEm) {
     selos.push({ texto: `Conteúdo concluído em ${dataBr(curso.concluidoEm)}`, cor: "bg-sky-50 text-sky-800" });
   }
-  if (selos.length === 0) selos.push({ texto: "Disponível para assistir", cor: "bg-slate-100 text-slate-700" });
+  if (selos.length === 0) selos.push({ texto: "Disponível para assistir", cor: "bg-[var(--p-realce)] text-[var(--p-suave)]" });
   return (
     <div className="flex flex-wrap gap-2">
       {selos.map((s) => (
-        <span key={s.texto} className={`rounded-full px-3 py-1 text-sm font-medium ${s.cor}`}>{s.texto}</span>
+        <span key={s.texto} className={`rounded-full px-3 py-1 text-base font-medium ${s.cor}`}>{s.texto}</span>
       ))}
     </div>
   );

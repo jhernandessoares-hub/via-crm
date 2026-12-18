@@ -175,12 +175,22 @@ export type PortalInformacoes = {
   nome: string;
   cpf: string | null;
   telefone: string | null;
+  unidades: {
+    empreendimento: string;
+    endereco: string | null;
+    torre: string;
+    unidade: string;
+    andar: number | null;
+    quartos: number | null;
+    areaM2: number | null;
+    pne: boolean;
+  }[];
   participantes: { id: string; nome: string; classificacao: string | null; cpf: string | null; telefone: string | null }[];
 };
 
 export type PortalDocumentos = {
   liberado: boolean;
-  documentos: { id: string; nome: string; criadoEm: string }[];
+  documentos: { id: string; nome: string; tipo: string; participanteNome: string | null; criadoEm: string }[];
 };
 
 export async function portalListarMinicursos(slug: string): Promise<PortalMinicursoResumo[]> {

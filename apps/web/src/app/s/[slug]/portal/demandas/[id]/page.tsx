@@ -59,7 +59,7 @@ export default function PortalFamiliaDemandaDetalhePage() {
   if (loading || !demanda) {
     return (
       <PortalShell slug={slug} voltar={voltar}>
-        <p className={`text-base ${loading ? "text-slate-500" : "text-red-700"}`}>
+        <p className={`text-base ${loading ? "text-[var(--p-suave)]" : "text-red-700"}`}>
           {loading ? "Carregando..." : (error ?? "Solicitação não encontrada.")}
         </p>
       </PortalShell>
@@ -69,24 +69,24 @@ export default function PortalFamiliaDemandaDetalhePage() {
   return (
     <PortalShell slug={slug} voltar={voltar}>
 
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="rounded-[1.5rem] border border-[var(--p-borda)] bg-[var(--p-cartao)] p-6 shadow-sm">
           <div className="flex items-center justify-between">
-            <p className="text-lg font-bold text-slate-950">{demanda.titulo}</p>
+            <p className="text-lg font-bold text-[var(--p-texto)]">{demanda.titulo}</p>
             <span
               className={`rounded-full px-3 py-1 text-xs font-medium ${
-                demanda.status === "ABERTA" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+                demanda.status === "ABERTA" ? "bg-emerald-50 text-emerald-700" : "bg-[var(--p-realce)] text-[var(--p-suave)]"
               }`}
             >
               {demanda.status === "ABERTA" ? "Em aberto" : "Encerrada"}
             </span>
           </div>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-[var(--p-suave)]">
             {DEMANDA_TIPO_LABEL[demanda.tipo]} · {new Date(demanda.abertaEm).toLocaleDateString("pt-BR")}
           </p>
-          {demanda.observacoes && <p className="mt-3 text-base text-slate-700">{demanda.observacoes}</p>}
+          {demanda.observacoes && <p className="mt-3 text-base text-[var(--p-suave)]">{demanda.observacoes}</p>}
           {demanda.status === "ENCERRADA" && demanda.resolucao && (
-            <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-base text-slate-700">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Retorno</p>
+            <div className="mt-4 rounded-xl bg-[var(--p-fundo)] px-4 py-3 text-base text-[var(--p-suave)]">
+              <p className="text-xs font-semibold text-[var(--p-suave)] uppercase tracking-wide mb-1">Retorno</p>
               {demanda.resolucao}
             </div>
           )}
@@ -95,8 +95,8 @@ export default function PortalFamiliaDemandaDetalhePage() {
         {demanda.andamentos && demanda.andamentos.length > 0 && (
           <div className="space-y-3">
             {demanda.andamentos.map((a) => (
-              <div key={a.id} className="rounded-2xl border border-slate-200 bg-white p-4 text-base">
-                <p className="text-slate-700">{a.texto}</p>
+              <div key={a.id} className="rounded-2xl border border-[var(--p-borda)] bg-[var(--p-cartao)] p-4 text-base">
+                <p className="text-[var(--p-suave)]">{a.texto}</p>
                 {a.anexos.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     {a.anexos.map((anexo) => (
@@ -105,21 +105,21 @@ export default function PortalFamiliaDemandaDetalhePage() {
                         href={anexo.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-xs font-medium text-slate-500 underline hover:text-slate-950"
+                        className="text-xs font-medium text-[var(--p-suave)] underline hover:text-[var(--p-texto)]"
                       >
                         {anexo.nome}
                       </a>
                     ))}
                   </div>
                 )}
-                <p className="mt-2 text-xs text-slate-400">{new Date(a.criadoEm).toLocaleString("pt-BR")}</p>
+                <p className="mt-2 text-xs text-[var(--p-suave)]">{new Date(a.criadoEm).toLocaleString("pt-BR")}</p>
               </div>
             ))}
           </div>
         )}
 
         {demanda.status === "ABERTA" && (
-          <form onSubmit={handleSubmit} className="rounded-[1.5rem] border border-slate-200 bg-white p-6 shadow-sm space-y-3">
+          <form onSubmit={handleSubmit} className="rounded-[1.5rem] border border-[var(--p-borda)] bg-[var(--p-cartao)] p-6 shadow-sm space-y-3">
             {error && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-base text-red-700">{error}</div>}
             <textarea
               value={texto}
@@ -127,18 +127,18 @@ export default function PortalFamiliaDemandaDetalhePage() {
               rows={3}
               disabled={sending}
               placeholder="Escreva uma mensagem"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-base outline-none focus:border-slate-950 disabled:opacity-50"
+              className="w-full rounded-xl border border-[var(--p-borda)] px-3 py-2.5 text-base outline-none focus:border-[var(--p-destaque)] disabled:opacity-50"
             />
             <input
               type="file"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               disabled={sending}
-              className="w-full text-xs text-slate-500"
+              className="w-full text-xs text-[var(--p-suave)]"
             />
             <button
               type="submit"
               disabled={sending || (!texto.trim() && !file)}
-              className="w-full rounded-full bg-slate-950 py-2.5 text-base font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
+              className="w-full rounded-full bg-[var(--p-destaque)] py-2.5 text-base font-semibold text-[var(--p-destaque-texto)] transition hover:opacity-90 disabled:opacity-60"
             >
               {sending ? "Enviando..." : "Enviar"}
             </button>
