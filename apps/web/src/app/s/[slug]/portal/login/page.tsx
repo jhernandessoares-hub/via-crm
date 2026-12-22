@@ -76,6 +76,9 @@ export default function PortalFamiliaLoginPage() {
             <p className="text-base">
               Se este CPF estiver no cadastro, o código chega em instantes no <strong>WhatsApp cadastrado</strong>. Ele vale por 10 minutos.
             </p>
+            <p className="text-base text-[var(--p-suave)]">
+              Cônjuge sem telefone no cadastro: o código vai para o WhatsApp do titular.
+            </p>
             <ConfirmarCodigo
               slug={slug}
               pedidoId={pedidoId}
@@ -90,7 +93,7 @@ export default function PortalFamiliaLoginPage() {
           <form onSubmit={pedir} className={`${cartao} space-y-4`}>
             {erro && <Aviso>{erro}</Aviso>}
             <label className="block text-base font-semibold">
-              CPF do titular
+              Seu CPF (titular ou cônjuge)
               <input
                 value={cpf}
                 onChange={(e) => setCpf(mascararCpf(e.target.value))}

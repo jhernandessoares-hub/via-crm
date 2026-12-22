@@ -7,11 +7,18 @@ export interface FamiliaPortalRequestContext {
   tenantId: string;
   leadId: string;
   jti: string;
-  nomeFamilia: string;
+  /** Quem está usando o portal: o titular ou o cônjuge. */
+  nome: string;
+  /** Preenchido quando quem entrou é o cônjuge. */
+  participanteId: string | null;
   expiraEm: Date;
   /** Usuário do CRM que abriu o portal no lugar da família, só para ver. */
   visualizadoPor?: string;
 }
+
+/** Para a auditoria: titular e cônjuge usam o mesmo portal, mas o registro distingue. */
+export const quemEntrou = (p: { participanteId?: string | null }) =>
+  p.participanteId ? { quem: 'CONJUGE', participanteId: p.participanteId } : { quem: 'TITULAR' };
 
 /**
  * Guard do portal de famílias — diferente do CorrespondentAuthGuard (stateless),
@@ -48,6 +55,7 @@ export class FamiliaAuthGuard implements CanActivate {
 
     const session = await this.prisma.preOcupacaoFamiliaSession.findUnique({
       where: { jti: payload.jti },
+      include: { participante: { select: { nome: true, classificacao: true, leadId: true } } },
     });
     // Sem `liberadoAte` = nasceu do login antigo (sem código): precisa entrar de novo
     if (
@@ -65,13 +73,19 @@ export class FamiliaAuthGuard implements CanActivate {
       select: { id: true, tenantId: true, leadId: true, lead: { select: { nome: true, nomeCorreto: true } } },
     });
     if (!familia) throw new UnauthorizedException('Acesso não disponível para esta família.');
+    // Deixou de ser cônjuge no cadastro: perde o acesso na hora
+    const conjuge = session.participanteId ? session.participante : null;
+    if (session.participanteId && (conjuge?.classificacao !== 'CONJUGE' || conjuge.leadId !== familia.leadId)) {
+      throw new UnauthorizedException('Acesso não disponível para esta família.');
+    }
 
     const context: FamiliaPortalRequestContext = {
       familiaId: familia.id,
       tenantId: familia.tenantId,
       leadId: familia.leadId,
       jti: payload.jti,
-      nomeFamilia: familia.lead.nomeCorreto || familia.lead.nome,
+      nome: conjuge?.nome || familia.lead.nomeCorreto || familia.lead.nome,
+      participanteId: session.participanteId,
       expiraEm: session.liberadoAte,
       visualizadoPor: payload.visualizadoPor,
     };

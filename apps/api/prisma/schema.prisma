@@ -1327,6 +1327,7 @@ model LeadParticipante {
   tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   events         LeadEvent[]    @relation("LeadParticipanteEvents")
   documents      LeadDocument[] @relation("LeadParticipanteDocuments")
+  portalSessoes  PreOcupacaoFamiliaSession[]
 
   @@index([leadId])
   @@index([tenantId])
@@ -2125,10 +2126,14 @@ model PreOcupacaoFamiliaSession {
   codigoEnvios     Int       @default(0)
   codigoTentativas Int       @default(0)
   liberadoAte      DateTime?
+  // Cônjuge que entrou com o próprio CPF; nulo = titular. Sair do cadastro derruba o acesso
+  participanteId   String?
 
-  familia PreOcupacaoFamilia @relation(fields: [familiaId], references: [id], onDelete: Cascade)
+  familia      PreOcupacaoFamilia @relation(fields: [familiaId], references: [id], onDelete: Cascade)
+  participante LeadParticipante?  @relation(fields: [participanteId], references: [id], onDelete: Cascade)
 
   @@index([familiaId])
+  @@index([participanteId])
   @@map("pre_ocupacao_familia_sessions")
 }
 

@@ -4,7 +4,7 @@ import { AuditService } from '../../audit/audit.service';
 import { filtroDocumentosDoPortal } from '../../lead-documents/documentos-portal';
 import { LeadDocumentsService } from '../../lead-documents/lead-documents.service';
 import { PRE_OCUPACAO_CATEGORIA_LABEL, situacaoPresenca } from '../pre-ocupacao-status.util';
-import type { FamiliaPortalRequestContext } from './familia-auth.guard';
+import { FamiliaPortalRequestContext, quemEntrou } from './familia-auth.guard';
 
 /**
  * Reuniões, cadastro e documentos da família no portal. Toda sessão já nasceu de um
@@ -159,7 +159,7 @@ export class PortalInscritoService {
       resourceType: 'PreOcupacaoFamilia',
       resourceId: f.familiaId,
       ipAddress,
-      metadata,
+      metadata: f.visualizadoPor ? metadata : { ...metadata, ...quemEntrou(f) },
     });
   }
 }

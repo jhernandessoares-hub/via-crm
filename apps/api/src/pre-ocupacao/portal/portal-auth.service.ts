@@ -5,9 +5,11 @@ import { randomInt, randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { Logger } from '../../logger';
+import { isValidWhatsappNumber, normalizePhoneBR } from '../../common/phone.util';
 import type { LeadsService } from '../../leads/leads.service';
 import { hashConviteToken } from '../pre-ocupacao-convite-token.util';
-import type { FamiliaPortalRequestContext } from './familia-auth.guard';
+import { FamiliaPortalRequestContext, quemEntrou } from './familia-auth.guard';
+import { mesmoTelefone } from '../../whatsapp-unofficial/destino-envio.util';
 
 const MINUTO = 60_000;
 export const SESSAO_MS = 3 * 60 * MINUTO;
@@ -32,10 +34,11 @@ function cpfDeTeste(): string | null {
   return digitos(process.env.PORTAL_TESTE_CPF) || null;
 }
 
-type Destino = { familiaId: string; tenantId: string; leadId: string };
+/** `participanteId` só vem preenchido quando quem entra é o cônjuge; sem ele, é o titular. */
+type Destino = { familiaId: string; tenantId: string; leadId: string; participanteId?: string | null };
 
 /**
- * Acesso da família: CPF + código no WhatsApp cadastrado. Cada pedido de código cria uma
+ * Acesso da família: CPF do titular ou do cônjuge + código no WhatsApp cadastrado. Cada pedido de código cria uma
  * linha em PreOcupacaoFamiliaSession; ela só vira sessão (`liberadoAte`) quando o código
  * confere, e vale 3 horas para tudo, inclusive documentos. Renovar é pedir outro código.
  */
@@ -71,11 +74,7 @@ export class PortalAuthService {
     if (cpf.length !== 11) throw new BadRequestException('Digite os 11 números do CPF.');
     const tenantId = await this.tenantDoSite(slug);
 
-    const familias = await this.prisma.preOcupacaoFamilia.findMany({
-      where: { tenantId, status: 'ATIVA', lead: { deletedAt: null, cpf: { not: null } } },
-      select: { id: true, leadId: true, lead: { select: { cpf: true } } },
-    });
-    const achadas = familias.filter((f) => digitos(f.lead.cpf) === cpf);
+    const achadas = await this.familiasDoCpf(tenantId, cpf);
     if (achadas.length !== 1) {
       await this.audit.log({
         tenantId,
@@ -91,7 +90,7 @@ export class PortalAuthService {
       return { pedidoId: randomUUID() };
     }
 
-    const destino = { familiaId: achadas[0].id, tenantId, leadId: achadas[0].leadId };
+    const destino = { familiaId: achadas[0].id, tenantId, leadId: achadas[0].leadId, participanteId: achadas[0].participanteId };
     const pedido = await this.criarPedido(destino);
     if (pedido.motivo === 'LIMITE') {
       await this.registrar(destino, 'PORTAL_FAMILIA_LOGIN_FAILED', { motivo: 'LIMITE_DIARIO' }, ipAddress);
@@ -99,6 +98,29 @@ export class PortalAuthService {
     }
     if (pedido.codigo) void this.enviar(destino, pedido.pedidoId, pedido.codigo, ipAddress).catch(() => undefined);
     return { pedidoId: pedido.pedidoId };
+  }
+
+  /** Titular tem preferência: quem é titular de uma família entra nela, mesmo sendo cônjuge em outra. */
+  private async familiasDoCpf(tenantId: string, cpf: string) {
+    const familias = await this.prisma.preOcupacaoFamilia.findMany({
+      where: { tenantId, status: 'ATIVA', lead: { deletedAt: null } },
+      select: {
+        id: true,
+        leadId: true,
+        lead: {
+          select: {
+            cpf: true,
+            participantes: { where: { classificacao: 'CONJUGE', cpf: { not: null } }, select: { id: true, cpf: true } },
+          },
+        },
+      },
+    });
+    const titular = familias.filter((f) => digitos(f.lead.cpf) === cpf);
+    if (titular.length) return titular.map((f) => ({ id: f.id, leadId: f.leadId, participanteId: null }));
+    return familias.flatMap((f) => {
+      const conjuge = f.lead.participantes.find((p) => digitos(p.cpf) === cpf);
+      return conjuge ? [{ id: f.id, leadId: f.leadId, participanteId: conjuge.id }] : [];
+    });
   }
 
   /** Quem já está dentro pode saber se o envio falhou. */
@@ -146,10 +168,10 @@ export class PortalAuthService {
     });
     const sessao = await this.prisma.preOcupacaoFamiliaSession.findUnique({
       where: { jti: pedidoId },
-      select: { familiaId: true, familia: { select: { leadId: true } } },
+      select: { familiaId: true, participanteId: true, familia: { select: { leadId: true } } },
     });
     if (!sessao) throw recusa;
-    const destino = { familiaId: sessao.familiaId, tenantId, leadId: sessao.familia.leadId };
+    const destino = { familiaId: sessao.familiaId, tenantId, leadId: sessao.familia.leadId, participanteId: sessao.participanteId };
     if (ok.count === 0) {
       await this.registrar(destino, 'PORTAL_FAMILIA_CODIGO_RECUSADO', {}, ipAddress);
       throw recusa;
@@ -205,12 +227,12 @@ export class PortalAuthService {
   async me(f: FamiliaPortalRequestContext) {
     const familia = await this.prisma.preOcupacaoFamilia.findUnique({
       where: { id: f.familiaId },
-      include: { lead: { select: { nome: true, nomeCorreto: true, numero: true } } },
+      include: { lead: { select: { numero: true } } },
     });
     if (!familia) throw new NotFoundException('Família não encontrada.');
     return {
       familia: { numero: familia.numero, status: familia.status },
-      lead: { nome: familia.lead.nomeCorreto || familia.lead.nome, numero: familia.lead.numero },
+      lead: { nome: f.nome, numero: familia.lead.numero },
       // Em duração, não em hora: o relógio do celular pode estar errado
       restanteMs: Math.max(0, f.expiraEm.getTime() - Date.now()),
       visualizacao: !!f.visualizadoPor,
@@ -224,10 +246,11 @@ export class PortalAuthService {
     const recentes = await this.prisma.preOcupacaoFamiliaSession.findMany({
       where: { familiaId: d.familiaId, codigoEnviadoEm: { gte: new Date(agora.getTime() - 24 * 60 * MINUTO) } },
       orderBy: { codigoEnviadoEm: 'desc' },
-      select: { jti: true, codigoEnviadoEm: true, codigoHash: true, revokedAt: true },
+      select: { jti: true, codigoEnviadoEm: true, codigoHash: true, revokedAt: true, participanteId: true },
     });
     // Toque duplo ou página recarregada: segue valendo o código que acabou de sair
-    const ultimo = recentes[0];
+    // (só para a mesma pessoa: o cônjuge não pode herdar o pedido do titular, nem o contrário)
+    const ultimo = recentes.find((r) => (r.participanteId ?? null) === (d.participanteId ?? null));
     if (
       ultimo?.codigoHash &&
       !ultimo.revokedAt &&
@@ -245,6 +268,7 @@ export class PortalAuthService {
       data: {
         jti: pedidoId,
         familiaId: d.familiaId,
+        participanteId: d.participanteId ?? null,
         expiresAt: expira,
         codigoHash: hashConviteToken(`${pedidoId}:${codigo}`),
         codigoExpiraEm: expira,
@@ -266,13 +290,19 @@ export class PortalAuthService {
   private async enviar(d: Destino, pedidoId: string, codigo: string, ipAddress?: string) {
     try {
       const leads = await this.getLeadsService();
+      const conjuge = d.participanteId ? await this.conjugeQueEntra(d, d.participanteId) : null;
+      const peloTitular = conjuge && !conjuge.temTelefoneProprio;
       const texto = (c: string) =>
-        `Seu código para entrar no Portal da Família é ${c}. ` +
-        'Ele vale por 10 minutos. Não passe este código para ninguém. Se não foi você que pediu, avise a equipe.';
+        peloTitular
+          ? `${conjuge.nome}, cônjuge no seu cadastro, pediu para entrar no Portal da Família. O código é ${c} e vale por 10 minutos. ` +
+            'Só passe este código se você concordar. Se não reconhece este pedido, avise a equipe.'
+          : `Seu código para entrar no Portal da Família é ${c}. ` +
+            'Ele vale por 10 minutos. Não passe este código para ninguém. Se não foi você que pediu, avise a equipe.';
       await leads.sendWhatsappMessage({ tenantId: d.tenantId, nome: 'Portal da Família' }, d.leadId, {
         message: texto(codigo),
         textoHistorico: texto('******'),
         abrirConversa: false,
+        participanteId: conjuge?.temTelefoneProprio ? d.participanteId : undefined,
       });
     } catch (e: any) {
       this.logger.error(`Falha ao enviar código do portal: familia=${d.familiaId} erro=${e?.message}`);
@@ -281,6 +311,20 @@ export class PortalAuthService {
       throw e;
     }
     await this.registrar(d, 'PORTAL_FAMILIA_CODIGO_ENVIADO', {}, ipAddress);
+  }
+
+  /** Sem telefone próprio válido (ou com o mesmo do titular), o código vai para o titular. */
+  private async conjugeQueEntra(d: Destino, participanteId: string) {
+    const p = await this.prisma.leadParticipante.findFirst({
+      where: { id: participanteId, leadId: d.leadId, tenantId: d.tenantId },
+      select: { nome: true, telefone: true, lead: { select: { telefone: true } } },
+    });
+    if (!p) throw new Error('Cônjuge não está mais no cadastro.');
+    const telefone = normalizePhoneBR(p.telefone);
+    return {
+      nome: p.nome.trim().split(/\s+/)[0],
+      temTelefoneProprio: isValidWhatsappNumber(telefone) && !mesmoTelefone(telefone, p.lead.telefone),
+    };
   }
 
   private registrar(
@@ -295,7 +339,7 @@ export class PortalAuthService {
       resourceType: 'PreOcupacaoFamilia',
       resourceId: d.familiaId,
       ipAddress,
-      metadata,
+      metadata: { ...metadata, ...quemEntrou(d) },
     });
   }
 }

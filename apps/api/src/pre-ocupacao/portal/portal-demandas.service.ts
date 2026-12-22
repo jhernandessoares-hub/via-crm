@@ -38,10 +38,10 @@ export class PortalDemandasService {
   async criar(
     tenantId: string,
     familiaId: string,
-    nomeFamilia: string,
+    autor: string,
     body: { tipo: string; tituloPersonalizado?: string; local?: string; localDescricao?: string; observacoes?: string },
   ) {
-    return this.demandas.criar(tenantId, { ...body, familiaId, origem: 'PORTAL_FAMILIA' }, nomeFamilia);
+    return this.demandas.criar(tenantId, { ...body, familiaId, origem: 'PORTAL_FAMILIA' }, autor);
   }
 
   async adicionarAndamento(
@@ -49,11 +49,11 @@ export class PortalDemandasService {
     familiaId: string,
     id: string,
     texto: string | undefined,
-    nomeFamilia: string,
+    autor: string,
     file?: any,
     nomeAnexo?: string,
   ) {
     await this.assertOwnership(tenantId, familiaId, id);
-    return this.demandas.adicionarAndamento(tenantId, id, texto, nomeFamilia, file, nomeAnexo);
+    return this.demandas.adicionarAndamento(tenantId, id, texto, autor, file, nomeAnexo);
   }
 }

@@ -120,7 +120,7 @@ export class PortalController {
   @UseGuards(FamiliaAuthGuard)
   @Post('demandas')
   criarDemanda(@Request() req: any, @Body() body: any) {
-    return this.demandas.criar(req.familia.tenantId, req.familia.familiaId, req.familia.nomeFamilia, body);
+    return this.demandas.criar(req.familia.tenantId, req.familia.familiaId, req.familia.nome, body);
   }
 
   @UseGuards(FamiliaAuthGuard)
@@ -138,7 +138,7 @@ export class PortalController {
       req.familia.familiaId,
       id,
       texto,
-      req.familia.nomeFamilia,
+      req.familia.nome,
       file,
       nome,
     );
