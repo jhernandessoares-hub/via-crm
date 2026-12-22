@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { FormEvent, startTransition, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { portalPedirCodigo } from "@/lib/portal-familia.service";
+import { PortalPedido, portalPedirCodigo } from "@/lib/portal-familia.service";
 import { useAcessibilidade } from "../_components/Acessibilidade";
 import { ConfirmarCodigo } from "../_components/ConfirmarCodigo";
 import { Aviso, botaoCheio, cartao } from "../_components/PortalShell";
@@ -26,7 +26,7 @@ export default function PortalFamiliaLoginPage() {
   const { barra, tema, classe, estilos } = useAcessibilidade();
 
   const [cpf, setCpf] = useState("");
-  const [pedidoId, setPedidoId] = useState<string | null>(null);
+  const [pedido, setPedido] = useState<PortalPedido | null>(null);
   const [tempoAcabou, setTempoAcabou] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -41,7 +41,7 @@ export default function PortalFamiliaLoginPage() {
     setErro(null);
     setOcupado(true);
     try {
-      setPedidoId((await portalPedirCodigo(slug, cpf)).pedidoId);
+      setPedido(await portalPedirCodigo(slug, cpf));
       setTempoAcabou(false);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Não foi possível pedir o código. Tente novamente.");
@@ -71,29 +71,32 @@ export default function PortalFamiliaLoginPage() {
           </p>
         )}
 
-        {pedidoId ? (
+        {pedido ? (
           <div className={`${cartao} space-y-4`}>
-            <p className="text-base">
-              Se este CPF estiver no cadastro, o código chega em instantes no <strong>WhatsApp cadastrado</strong>. Ele vale por 10 minutos.
-            </p>
-            <p className="text-base text-[var(--p-suave)]">
-              Cônjuge sem telefone no cadastro: o código vai para o WhatsApp do titular.
-            </p>
+            <div role="status" className="space-y-2">
+              <p className="text-xl font-bold">Olá, {pedido.nome}!</p>
+              <p className="text-base">
+                Enviamos o código para o WhatsApp <strong className="whitespace-nowrap">{pedido.telefone}</strong>. Ele vale por 10 minutos.
+              </p>
+            </div>
             <ConfirmarCodigo
               slug={slug}
-              pedidoId={pedidoId}
+              pedidoId={pedido.pedidoId}
               pedirOutro={() => portalPedirCodigo(slug, cpf)}
               onConfirmado={() => startTransition(() => router.replace(`/s/${slug}/portal`))}
             />
-            <button type="button" onClick={() => setPedidoId(null)} className="min-h-11 w-full text-base font-semibold underline">
-              Corrigir o CPF
+            <button type="button" onClick={() => setPedido(null)} className="min-h-11 w-full text-base font-semibold underline">
+              Não sou eu, corrigir o CPF
             </button>
+            <p className="border-t border-[var(--p-borda)] pt-4 text-base text-[var(--p-suave)]">
+              <strong>Este número não é seu?</strong> Peça o código para a pessoa da família que usa este WhatsApp. Se ninguém da família usa este número, fale com a equipe de atendimento.
+            </p>
           </div>
         ) : (
           <form onSubmit={pedir} className={`${cartao} space-y-4`}>
             {erro && <Aviso>{erro}</Aviso>}
             <label className="block text-base font-semibold">
-              Seu CPF (titular ou cônjuge)
+              Seu CPF
               <input
                 value={cpf}
                 onChange={(e) => setCpf(mascararCpf(e.target.value))}
@@ -110,7 +113,7 @@ export default function PortalFamiliaLoginPage() {
         )}
 
         <p className="text-base text-[var(--p-suave)]">
-          O código não chegou ou você trocou de número? Procure a equipe de atendimento.
+          O código não chegou ou o número mudou? Fale com a equipe de atendimento.
         </p>
       </main>
     </div>

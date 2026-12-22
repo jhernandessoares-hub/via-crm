@@ -8,6 +8,9 @@ import { PortalAuthService } from './portal-auth.service';
 import { PortalLoginThrottlerGuard } from './portal-login-throttler.guard';
 import { PortalDemandasService } from './portal-demandas.service';
 
+/** O proxy do Railway informa o endereço real em X-Real-IP; `req.ip` seria o do próprio proxy. */
+const ipDoCliente = (req: any): string => String(req.headers['x-real-ip'] || req.ip);
+
 @Controller('pre-ocupacao-portal')
 export class PortalController {
   constructor(
@@ -21,7 +24,7 @@ export class PortalController {
   @Throttle({ auth: { ttl: 900_000, limit: 10 } })
   @Post(':slug/login/codigo')
   pedirCodigo(@Request() req: any, @Param('slug') slug: string, @Body('cpf') cpf: unknown) {
-    return this.auth.pedirCodigo(slug, cpf, req.ip);
+    return this.auth.pedirCodigo(slug, cpf, ipDoCliente(req));
   }
 
   @UseGuards(PortalLoginThrottlerGuard)
@@ -33,7 +36,7 @@ export class PortalController {
     @Body('pedidoId') pedidoId: unknown,
     @Body('codigo') codigo: unknown,
   ) {
-    return this.auth.confirmarCodigo(slug, pedidoId, codigo, req.ip);
+    return this.auth.confirmarCodigo(slug, pedidoId, codigo, ipDoCliente(req));
   }
 
   /** Novo código para ganhar mais 3 horas; confirma pelo mesmo endpoint do login. */

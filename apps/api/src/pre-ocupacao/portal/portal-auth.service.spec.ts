@@ -2,10 +2,10 @@ import { hashConviteToken } from '../pre-ocupacao-convite-token.util';
 import { FamiliaAuthGuard } from './familia-auth.guard';
 import { PortalAuthService, SESSAO_MS } from './portal-auth.service';
 
-const familia = (id: string, cpf: string, conjuge?: string) => ({
+const familia = (id: string, cpf: string, outro?: string) => ({
   id,
   leadId: `l-${id}`,
-  lead: { cpf, participantes: conjuge ? [{ id: `c-${id}`, cpf: conjuge }] : [] },
+  lead: { cpf, nome: 'Ana', nomeCorreto: null, participantes: outro ? [{ id: `p-${id}`, cpf: outro, nome: 'José Exemplo' }] : [] },
 });
 const ctx = { familiaId: 'f1', tenantId: 't1', leadId: 'l-f1', jti: 'j1', nome: 'Ana', participanteId: null, expiraEm: new Date() };
 
@@ -21,6 +21,8 @@ function montar() {
     tenantSite: { findUnique: jest.fn().mockResolvedValue({ tenantId: 't1' }) },
     preOcupacaoFamilia: { findMany: jest.fn().mockResolvedValue([familia('f1', '111.444.777-35')]) },
     preOcupacaoFamiliaSession: sessao,
+    lead: { findFirst: jest.fn().mockResolvedValue({ telefone: '5511988879000', cpf: null }) },
+    auditLog: { count: jest.fn().mockResolvedValue(0) },
   };
   const jwt = { sign: jest.fn().mockReturnValue('token') };
   const svc = new PortalAuthService(prisma, jwt as any, { log: jest.fn() } as any, {} as any);
@@ -28,7 +30,6 @@ function montar() {
   (svc as any).getLeadsService = async () => ({ sendWhatsappMessage: enviar });
   return { svc, prisma, sessao, jwt, enviar };
 }
-const aguardarEnvio = () => new Promise((r) => setImmediate(r));
 
 describe('PortalAuthService', () => {
   const antes = process.env.WEBHOOK_HMAC_SECRET;
@@ -41,7 +42,6 @@ describe('PortalAuthService', () => {
   it('envia o código, guarda só o hash e não o deixa no histórico', async () => {
     const { svc, sessao, enviar } = montar();
     const { pedidoId } = await svc.pedirCodigo('sp9', '111.444.777-35');
-    await aguardarEnvio();
     const [, leadId, msg] = enviar.mock.calls[0];
     const codigo = msg.message.match(/\d{6}/)[0];
     expect(leadId).toBe('l-f1');
@@ -51,26 +51,34 @@ describe('PortalAuthService', () => {
     expect(data.liberadoAte).toBeUndefined();
   });
 
-  it('responde igual para CPF desconhecido, repetido, no limite ou com falha no envio', async () => {
-    const formato = { pedidoId: expect.any(String) };
+  it('diz quando não dá: CPF fora do cadastro, repetido, no limite, sem WhatsApp ou envio com falha', async () => {
     const { svc, prisma, sessao, enviar } = montar();
-    expect(await svc.pedirCodigo('sp9', '52998224725')).toEqual(formato);
+    await expect(svc.pedirCodigo('sp9', '52998224725')).rejects.toThrow('não está no cadastro');
     prisma.preOcupacaoFamilia.findMany.mockResolvedValueOnce([familia('f1', '11144477735'), familia('f2', '11144477735')]);
-    expect(await svc.pedirCodigo('sp9', '11144477735')).toEqual(formato);
+    await expect(svc.pedirCodigo('sp9', '11144477735')).rejects.toThrow('mais de um cadastro');
     const velho = new Date(Date.now() - 3_600_000);
     sessao.findMany.mockResolvedValueOnce(Array(12).fill({ jti: 'x', codigoEnviadoEm: velho, codigoHash: null, revokedAt: null }));
-    expect(await svc.pedirCodigo('sp9', '11144477735')).toEqual(formato);
+    await expect(svc.pedirCodigo('sp9', '11144477735')).rejects.toThrow('Muitos códigos');
+    prisma.lead.findFirst.mockResolvedValueOnce({ telefone: '123', cpf: null });
+    await expect(svc.pedirCodigo('sp9', '11144477735')).rejects.toThrow('Não há WhatsApp');
     expect(sessao.create).not.toHaveBeenCalled();
     enviar.mockRejectedValueOnce(new Error('WhatsApp fora'));
-    expect(await svc.pedirCodigo('sp9', '11144477735')).toEqual(formato);
-    await aguardarEnvio();
+    await expect(svc.pedirCodigo('sp9', '11144477735')).rejects.toThrow('Não conseguimos enviar');
     expect(sessao.deleteMany).toHaveBeenCalled();
+  });
+
+  it('muitos CPFs fora do cadastro no mesmo endereço param de ser consultados', async () => {
+    const { svc, prisma } = montar();
+    prisma.auditLog.count.mockResolvedValue(20);
+    await expect(svc.pedirCodigo('sp9', '11144477735', '1.2.3.4')).rejects.toThrow('Muitas tentativas');
+    expect(prisma.auditLog.count.mock.calls[0][0].where).toMatchObject({ tenantId: 't1', ipAddress: '1.2.3.4' });
+    expect(prisma.preOcupacaoFamilia.findMany).not.toHaveBeenCalled();
   });
 
   it('pedir de novo em menos de 1 minuto mantém o código que já saiu', async () => {
     const { svc, sessao, enviar } = montar();
     sessao.findMany.mockResolvedValue([{ jti: 'atual', codigoEnviadoEm: new Date(), codigoHash: 'h', revokedAt: null }]);
-    expect(await svc.pedirCodigo('sp9', '11144477735')).toEqual({ pedidoId: 'atual' });
+    expect(await svc.pedirCodigo('sp9', '11144477735')).toMatchObject({ pedidoId: 'atual' });
     expect(enviar).not.toHaveBeenCalled();
   });
 
@@ -96,7 +104,7 @@ describe('PortalAuthService', () => {
     const fixo = async (ambiente: string, cpfDoLead: string) => {
       process.env.RAILWAY_ENVIRONMENT_NAME = ambiente;
       const { svc, prisma, sessao, enviar } = montar();
-      prisma.lead = { findFirst: jest.fn().mockResolvedValue({ cpf: cpfDoLead }) };
+      prisma.lead.findFirst.mockResolvedValue({ telefone: '5511988879000', cpf: cpfDoLead });
       const { pedidoId } = await svc.pedirRenovacao(ctx);
       const usouFixo = sessao.create.mock.calls[0][0].data.codigoHash === hashConviteToken(`${pedidoId}:000000`);
       return [usouFixo, enviar.mock.calls.length];
@@ -126,67 +134,56 @@ describe('PortalAuthService', () => {
     expect(log).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', action: 'PORTAL_FAMILIA_VISUALIZADO', resourceId: 'f1' }));
   });
 
-  describe('cônjuge', () => {
+  describe('outra pessoa do lead', () => {
     const TITULAR = '11144477735';
-    const CONJUGE = '52998224725';
-    const comConjuge = (telefone: string | null) => {
+    const JOSE = '52998224725';
+    const comJose = () => {
       const m = montar();
       m.prisma.preOcupacaoFamilia.findMany.mockResolvedValue([familia('f1', TITULAR, '529.982.247-25')]);
-      m.prisma.leadParticipante = {
-        findFirst: jest.fn().mockResolvedValue({ nome: 'João Exemplo', telefone, lead: { telefone: '5511988879000' } }),
-      };
       return m;
     };
 
-    it('com telefone próprio, recebe o código no telefone dele', async () => {
-      const { svc, prisma, sessao, enviar } = comConjuge('(11) 97777-1234');
-      await svc.pedirCodigo('sp9', CONJUGE);
-      await aguardarEnvio();
-      expect(enviar.mock.calls[0][2]).toMatchObject({ participanteId: 'c-f1', message: expect.stringContaining('Seu código') });
-      expect(sessao.create.mock.calls[0][0].data).toMatchObject({ familiaId: 'f1', participanteId: 'c-f1' });
+    it('entra com o próprio CPF, vê o próprio nome, e o código vai para o telefone do lead', async () => {
+      const { svc, prisma, sessao, enviar } = comJose();
+      const r = await svc.pedirCodigo('sp9', JOSE);
+      expect(r).toEqual({ pedidoId: expect.any(String), nome: 'José Exemplo', telefone: '(11) •••••-9000' });
+      const [, leadId, msg] = enviar.mock.calls[0];
+      expect([leadId, msg.participanteId]).toEqual(['l-f1', undefined]);
+      expect(msg.message).toContain('Código para José Exemplo entrar');
+      expect(msg.textoHistorico).not.toMatch(/\d{6}/);
+      expect(sessao.create.mock.calls[0][0].data).toMatchObject({ familiaId: 'f1', participanteId: 'p-f1' });
+      // qualquer vínculo entra
       const { where } = prisma.preOcupacaoFamilia.findMany.mock.calls[0][0].select.lead.select.participantes;
-      expect(where.classificacao).toBe('CONJUGE');
+      expect(where).toEqual({ cpf: { not: null } });
     });
 
-    it('sem telefone próprio, ou com o mesmo do titular, o titular recebe e é avisado de quem pediu', async () => {
-      for (const telefone of [null, '123', '11988879000']) {
-        const { svc, enviar } = comConjuge(telefone);
-        await svc.pedirCodigo('sp9', CONJUGE);
-        await aguardarEnvio();
-        const msg = enviar.mock.calls[0][2];
-        expect(msg.participanteId).toBeUndefined();
-        expect(msg.message).toContain('João, cônjuge no seu cadastro');
-        expect(msg.textoHistorico).not.toMatch(/\d{6}/);
-      }
-    });
-
-    it('titular entra na própria família mesmo sendo cônjuge em outra; cônjuge de duas não entra', async () => {
-      const { svc, prisma, sessao } = comConjuge(null);
-      prisma.preOcupacaoFamilia.findMany.mockResolvedValueOnce([familia('f1', TITULAR, CONJUGE), familia('f2', CONJUGE)]);
-      await svc.pedirCodigo('sp9', CONJUGE);
+    it('titular entra na própria família mesmo aparecendo em outra; participante de duas não entra', async () => {
+      const { svc, prisma, sessao } = comJose();
+      prisma.preOcupacaoFamilia.findMany.mockResolvedValueOnce([familia('f1', TITULAR, JOSE), familia('f2', JOSE)]);
+      await svc.pedirCodigo('sp9', JOSE);
       expect(sessao.create.mock.calls[0][0].data).toMatchObject({ familiaId: 'f2', participanteId: null });
       sessao.create.mockClear();
-      prisma.preOcupacaoFamilia.findMany.mockResolvedValueOnce([familia('f1', TITULAR, CONJUGE), familia('f3', '39053344705', CONJUGE)]);
-      await svc.pedirCodigo('sp9', CONJUGE);
+      prisma.preOcupacaoFamilia.findMany.mockResolvedValueOnce([familia('f1', TITULAR, JOSE), familia('f3', '39053344705', JOSE)]);
+      await expect(svc.pedirCodigo('sp9', JOSE)).rejects.toThrow('mais de um cadastro');
       expect(sessao.create).not.toHaveBeenCalled();
     });
 
     it('não herda o pedido que o titular acabou de fazer', async () => {
-      const { svc, sessao } = comConjuge(null);
+      const { svc, sessao } = comJose();
       sessao.findMany.mockResolvedValue([
         { jti: 'do-titular', codigoEnviadoEm: new Date(), codigoHash: 'h', revokedAt: null, participanteId: null },
       ]);
-      expect((await svc.pedirCodigo('sp9', CONJUGE)).pedidoId).not.toBe('do-titular');
+      expect((await svc.pedirCodigo('sp9', JOSE)).pedidoId).not.toBe('do-titular');
       expect((await svc.pedirCodigo('sp9', TITULAR)).pedidoId).toBe('do-titular');
     });
 
     it('registra na auditoria quem entrou', async () => {
-      const { svc, sessao } = comConjuge(null);
+      const { svc, sessao } = comJose();
       sessao.updateMany.mockResolvedValue({ count: 1 });
-      sessao.findUnique.mockResolvedValue({ familiaId: 'f1', participanteId: 'c-f1', familia: { leadId: 'l-f1' } });
+      sessao.findUnique.mockResolvedValue({ familiaId: 'f1', participanteId: 'p-f1', familia: { leadId: 'l-f1' } });
       await svc.confirmarCodigo('sp9', 'p1', '123456');
       expect((svc as any).audit.log).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'PORTAL_FAMILIA_LOGIN', metadata: { quem: 'CONJUGE', participanteId: 'c-f1' } }),
+        expect.objectContaining({ action: 'PORTAL_FAMILIA_LOGIN', metadata: { quem: 'PARTICIPANTE', participanteId: 'p-f1' } }),
       );
     });
   });
@@ -224,11 +221,10 @@ describe('FamiliaAuthGuard', () => {
     }
   });
 
-  it('cônjuge perde o acesso na hora se sair do cadastro ou mudar de vínculo', async () => {
-    const base = { familiaId: 'f1', revokedAt: null, liberadoAte: depois, participanteId: 'c1' };
-    const conjuge = { nome: 'João', classificacao: 'CONJUGE', leadId: 'l1' };
-    await expect(abrir({ ...base, participante: conjuge })).resolves.toBe(true);
-    for (const participante of [null, { ...conjuge, classificacao: 'OUTRO' }, { ...conjuge, leadId: 'l2' }]) {
+  it('quem sai do cadastro do lead perde o acesso na hora', async () => {
+    const base = { familiaId: 'f1', revokedAt: null, liberadoAte: depois, participanteId: 'p1' };
+    await expect(abrir({ ...base, participante: { nome: 'José', leadId: 'l1' } })).resolves.toBe(true);
+    for (const participante of [null, { nome: 'José', leadId: 'l2' }]) {
       await expect(abrir({ ...base, participante })).rejects.toThrow('Acesso não disponível');
     }
   });

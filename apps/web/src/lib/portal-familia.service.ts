@@ -109,12 +109,15 @@ async function portalFetch(slug: string, path: string, opts?: RequestInit) {
 }
 
 /** Pede o código de acesso. A resposta é a mesma para qualquer CPF, esteja ou não no cadastro. */
-export async function portalPedirCodigo(slug: string, cpf: string): Promise<{ pedidoId: string }> {
+/** Pedido de código aceito: de quem é o CPF e para qual WhatsApp (mascarado) o código foi. */
+export type PortalPedido = { pedidoId: string; nome: string; telefone: string };
+
+export async function portalPedirCodigo(slug: string, cpf: string): Promise<PortalPedido> {
   return portalFetch(slug, `/pre-ocupacao-portal/${slug}/login/codigo`, { method: "POST", body: JSON.stringify({ cpf }) });
 }
 
 /** Código para ganhar mais 3 horas, pedido por quem já está dentro. */
-export async function portalPedirRenovacao(slug: string): Promise<{ pedidoId: string }> {
+export async function portalPedirRenovacao(slug: string): Promise<PortalPedido> {
   return portalFetch(slug, `/pre-ocupacao-portal/renovar`, { method: "POST" });
 }
 

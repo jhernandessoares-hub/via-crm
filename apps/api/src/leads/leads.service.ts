@@ -3638,7 +3638,7 @@ async listTransitions(user: any, leadId: string) {
       });
       if (!participante) throw new NotFoundException('Participante não encontrado');
       if (!participante.telefone) throw new Error('Participante não possui telefone cadastrado');
-      toPhone = this.normalizePhoneBR(participante.telefone) ?? participante.telefone;
+      toPhone = participante.telefone;
     } else {
       if (!lead.telefone) throw new Error('Lead não possui telefone cadastrado');
       toPhone = lead.telefone;
@@ -4045,8 +4045,8 @@ const aiAssistanceLabel =
     }
     const existing = await (this.prisma as any).leadParticipante.findFirst({ where: { id: partId, leadId, tenantId } });
     if (!existing) throw new NotFoundException('Participante não encontrado neste lead');
-    // Trocou CPF ou telefone do cônjuge: derruba o portal da família que ele tinha aberto
-    if (['cpf', 'telefone'].some((c) => updateData[c] !== undefined && updateData[c] !== existing[c])) {
+    // Trocou o CPF: derruba o portal da família que a pessoa tinha aberto
+    if (updateData.cpf !== undefined && updateData.cpf !== existing.cpf) {
       await this.prisma.preOcupacaoFamiliaSession.updateMany({
         where: { participanteId: partId, revokedAt: null },
         data: { revokedAt: new Date() },

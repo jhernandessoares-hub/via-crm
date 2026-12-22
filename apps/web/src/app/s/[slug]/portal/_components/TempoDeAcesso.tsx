@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Clock } from "lucide-react";
-import { portalPedirRenovacao } from "@/lib/portal-familia.service";
+import { PortalPedido, portalPedirRenovacao } from "@/lib/portal-familia.service";
 import { ConfirmarCodigo } from "./ConfirmarCodigo";
 import { Aviso, botaoCheio } from "./PortalShell";
 
@@ -33,7 +33,7 @@ export function TempoDeAcesso({
 }) {
   // A moldura só monta este componente no navegador, depois de carregar a família
   const [agora, setAgora] = useState(() => Date.now());
-  const [pedidoId, setPedidoId] = useState<string | null>(null);
+  const [pedido, setPedido] = useState<PortalPedido | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const encerrado = useRef(false);
@@ -61,7 +61,7 @@ export function TempoDeAcesso({
     setOcupado(true);
     setErro(null);
     try {
-      setPedidoId((await portalPedirRenovacao(slug)).pedidoId);
+      setPedido(await portalPedirRenovacao(slug));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível pedir o código.");
     } finally {
@@ -87,18 +87,18 @@ export function TempoDeAcesso({
           </p>
           <p className="text-base text-[var(--p-texto)]">
             O portal fecha em <strong className="tabular-nums">{formatar(falta)}</strong>.{" "}
-            {pedidoId
-              ? "Digite o código que enviamos no seu WhatsApp."
+            {pedido
+              ? `Digite o código que enviamos para o WhatsApp ${pedido.telefone}.`
               : "Para continuar por mais 3 horas, peça um novo código no WhatsApp."}
           </p>
           {erro && <Aviso>{erro}</Aviso>}
-          {pedidoId ? (
+          {pedido ? (
             <ConfirmarCodigo
               slug={slug}
-              pedidoId={pedidoId}
+              pedidoId={pedido.pedidoId}
               pedirOutro={() => portalPedirRenovacao(slug)}
               onConfirmado={(ms) => {
-                setPedidoId(null);
+                setPedido(null);
                 onRenovado(Date.now() + ms);
               }}
             />

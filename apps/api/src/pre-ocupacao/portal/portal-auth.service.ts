@@ -9,7 +9,6 @@ import { isValidWhatsappNumber, normalizePhoneBR } from '../../common/phone.util
 import type { LeadsService } from '../../leads/leads.service';
 import { hashConviteToken } from '../pre-ocupacao-convite-token.util';
 import { FamiliaPortalRequestContext, quemEntrou } from './familia-auth.guard';
-import { mesmoTelefone } from '../../whatsapp-unofficial/destino-envio.util';
 
 const MINUTO = 60_000;
 export const SESSAO_MS = 3 * 60 * MINUTO;
@@ -19,6 +18,8 @@ const CODIGO_VALIDADE_MS = 10 * MINUTO;
 const CODIGO_INTERVALO_MS = MINUTO;
 const CODIGO_MAX_TENTATIVAS = 5;
 const CODIGO_MAX_ENVIOS_DIA = 12;
+/** CPFs fora do cadastro por endereço de rede, em 15 minutos. */
+const CPF_MAX_ERROS = 20;
 
 const digitos = (v: unknown) => (typeof v === 'string' ? v : '').replace(/\D/g, '');
 
@@ -34,11 +35,14 @@ function cpfDeTeste(): string | null {
   return digitos(process.env.PORTAL_TESTE_CPF) || null;
 }
 
-/** `participanteId` só vem preenchido quando quem entra é o cônjuge; sem ele, é o titular. */
+/** Sem `participanteId`, é o titular do lead. */
 type Destino = { familiaId: string; tenantId: string; leadId: string; participanteId?: string | null };
+type Pessoa = Destino & { nome: string };
+/** `telefone` vem mascarado: a pessoa precisa reconhecer o número, não lê-lo inteiro. */
+type PedidoDeCodigo = { pedidoId: string; nome: string; telefone: string };
 
 /**
- * Acesso da família: CPF do titular ou do cônjuge + código no WhatsApp cadastrado. Cada pedido de código cria uma
+ * Acesso da família: CPF de quem está no lead + código no WhatsApp principal dele. Cada pedido de código cria uma
  * linha em PreOcupacaoFamiliaSession; ela só vira sessão (`liberadoAte`) quando o código
  * confere, e vale 3 horas para tudo, inclusive documentos. Renovar é pedir outro código.
  */
@@ -66,15 +70,17 @@ export class PortalAuthService {
   }
 
   /**
-   * A resposta é igual para qualquer CPF e não espera o envio: não pode revelar quem está
-   * no cadastro. Por isso falha de envio e limite diário só aparecem no log e na auditoria.
+   * Diz na hora se o CPF está no cadastro, de quem é e para onde o código foi: sem isso a
+   * pessoa não sabe a quem pedir. O preço é revelar quem está cadastrado, por isso o limite
+   * de CPFs não encontrados por endereço de rede.
    */
-  async pedirCodigo(slug: string, cpfIn: unknown, ipAddress?: string): Promise<{ pedidoId: string }> {
+  async pedirCodigo(slug: string, cpfIn: unknown, ipAddress?: string): Promise<PedidoDeCodigo> {
     const cpf = digitos(cpfIn);
     if (cpf.length !== 11) throw new BadRequestException('Digite os 11 números do CPF.');
     const tenantId = await this.tenantDoSite(slug);
+    await this.barrarVarredura(tenantId, ipAddress);
 
-    const achadas = await this.familiasDoCpf(tenantId, cpf);
+    const achadas = await this.pessoasDoCpf(tenantId, cpf);
     if (achadas.length !== 1) {
       await this.audit.log({
         tenantId,
@@ -84,24 +90,68 @@ export class PortalAuthService {
         metadata: {
           cpf: maskCpf(cpf),
           motivo: achadas.length ? 'CPF_DUPLICADO' : 'CPF_NAO_ENCONTRADO',
-          familiaIds: achadas.map((f) => f.id),
+          familiaIds: achadas.map((f) => f.familiaId),
         },
       });
-      return { pedidoId: randomUUID() };
+      throw new BadRequestException(
+        achadas.length
+          ? 'Este CPF está em mais de um cadastro. Fale com a equipe de atendimento.'
+          : 'Este CPF não está no cadastro. Confira os números ou fale com a equipe de atendimento.',
+      );
     }
-
-    const destino = { familiaId: achadas[0].id, tenantId, leadId: achadas[0].leadId, participanteId: achadas[0].participanteId };
-    const pedido = await this.criarPedido(destino);
-    if (pedido.motivo === 'LIMITE') {
-      await this.registrar(destino, 'PORTAL_FAMILIA_LOGIN_FAILED', { motivo: 'LIMITE_DIARIO' }, ipAddress);
-      return { pedidoId: randomUUID() };
-    }
-    if (pedido.codigo) void this.enviar(destino, pedido.pedidoId, pedido.codigo, ipAddress).catch(() => undefined);
-    return { pedidoId: pedido.pedidoId };
+    return this.pedir(achadas[0], ipAddress);
   }
 
-  /** Titular tem preferência: quem é titular de uma família entra nela, mesmo sendo cônjuge em outra. */
-  private async familiasDoCpf(tenantId: string, cpf: string) {
+  async pedirRenovacao(f: FamiliaPortalRequestContext, ipAddress?: string): Promise<PedidoDeCodigo> {
+    return this.pedir(f, ipAddress);
+  }
+
+  /** O código vai sempre para o telefone principal do lead, o mesmo dos avisos e questionários. */
+  private async pedir(d: Pessoa, ipAddress?: string): Promise<PedidoDeCodigo> {
+    const lead = await this.prisma.lead.findFirst({
+      where: { id: d.leadId, tenantId: d.tenantId },
+      select: { telefone: true, cpf: true },
+    });
+    const telefone = normalizePhoneBR(lead?.telefone);
+    if (!telefone || !isValidWhatsappNumber(telefone)) {
+      throw new BadRequestException('Não há WhatsApp no seu cadastro. Fale com a equipe de atendimento.');
+    }
+    const pedido = await this.criarPedido(d, digitos(lead?.cpf) === cpfDeTeste());
+    if (pedido.motivo === 'LIMITE') {
+      await this.registrar(d, 'PORTAL_FAMILIA_LOGIN_FAILED', { motivo: 'LIMITE_DIARIO' }, ipAddress);
+      throw new BadRequestException('Muitos códigos pedidos hoje. Tente amanhã ou fale com a equipe de atendimento.');
+    }
+    if (pedido.codigo) {
+      try {
+        await this.enviar(d, pedido.pedidoId, pedido.codigo, ipAddress);
+      } catch {
+        throw new BadRequestException('Não conseguimos enviar o código agora. Tente de novo ou fale com a equipe de atendimento.');
+      }
+    }
+    return { pedidoId: pedido.pedidoId, nome: d.nome, telefone: `(${telefone.slice(2, 4)}) •••••-${telefone.slice(-4)}` };
+  }
+
+  private async barrarVarredura(tenantId: string, ipAddress?: string) {
+    if (!ipAddress) return;
+    const erros = await this.prisma.auditLog.count({
+      where: {
+        tenantId,
+        action: 'PORTAL_FAMILIA_LOGIN_FAILED',
+        ipAddress,
+        createdAt: { gte: new Date(Date.now() - 15 * MINUTO) },
+        metadata: { path: ['motivo'], equals: 'CPF_NAO_ENCONTRADO' },
+      },
+    });
+    if (erros >= CPF_MAX_ERROS) {
+      throw new BadRequestException('Muitas tentativas com CPF fora do cadastro. Aguarde 15 minutos ou fale com a equipe de atendimento.');
+    }
+  }
+
+  /**
+   * Entra qualquer pessoa com CPF no lead, seja qual for o vínculo. Titular tem preferência:
+   * quem é titular de uma família entra nela, mesmo aparecendo como participante em outra.
+   */
+  private async pessoasDoCpf(tenantId: string, cpf: string): Promise<Pessoa[]> {
     const familias = await this.prisma.preOcupacaoFamilia.findMany({
       where: { tenantId, status: 'ATIVA', lead: { deletedAt: null } },
       select: {
@@ -110,33 +160,26 @@ export class PortalAuthService {
         lead: {
           select: {
             cpf: true,
-            participantes: { where: { classificacao: 'CONJUGE', cpf: { not: null } }, select: { id: true, cpf: true } },
+            nome: true,
+            nomeCorreto: true,
+            participantes: { where: { cpf: { not: null } }, select: { id: true, cpf: true, nome: true } },
           },
         },
       },
     });
-    const titular = familias.filter((f) => digitos(f.lead.cpf) === cpf);
-    if (titular.length) return titular.map((f) => ({ id: f.id, leadId: f.leadId, participanteId: null }));
-    return familias.flatMap((f) => {
-      const conjuge = f.lead.participantes.find((p) => digitos(p.cpf) === cpf);
-      return conjuge ? [{ id: f.id, leadId: f.leadId, participanteId: conjuge.id }] : [];
+    const pessoa = (f: (typeof familias)[number], nome: string, participanteId: string | null) => ({
+      familiaId: f.id,
+      tenantId,
+      leadId: f.leadId,
+      nome,
+      participanteId,
     });
-  }
-
-  /** Quem já está dentro pode saber se o envio falhou. */
-  async pedirRenovacao(f: FamiliaPortalRequestContext, ipAddress?: string): Promise<{ pedidoId: string }> {
-    const pedido = await this.criarPedido(f);
-    if (pedido.motivo === 'LIMITE') {
-      throw new BadRequestException('Muitos códigos pedidos hoje. Tente amanhã ou procure a equipe de atendimento.');
-    }
-    if (pedido.codigo) {
-      try {
-        await this.enviar(f, pedido.pedidoId, pedido.codigo, ipAddress);
-      } catch {
-        throw new BadRequestException('Não conseguimos enviar o código agora. Tente de novo ou procure a equipe de atendimento.');
-      }
-    }
-    return { pedidoId: pedido.pedidoId };
+    const titular = familias.filter((f) => digitos(f.lead.cpf) === cpf);
+    if (titular.length) return titular.map((f) => pessoa(f, f.lead.nomeCorreto || f.lead.nome, null));
+    return familias.flatMap((f) => {
+      const p = f.lead.participantes.find((x) => digitos(x.cpf) === cpf);
+      return p ? [pessoa(f, p.nome, p.id)] : [];
+    });
   }
 
   async confirmarCodigo(slug: string, pedidoId: unknown, codigoIn: unknown, ipAddress?: string) {
@@ -157,7 +200,7 @@ export class PortalAuthService {
       where: { ...pedido, codigoTentativas: { lt: CODIGO_MAX_TENTATIVAS } },
       data: { codigoTentativas: { increment: 1 } },
     });
-    // Mesma mensagem para CPF fora do cadastro, código vencido e código errado
+    // Mesma mensagem para código vencido, errado ou de outro site
     const recusa = new BadRequestException('Código incorreto ou vencido. Confira a mensagem no WhatsApp ou peça outro código.');
     if (count === 0) throw recusa;
 
@@ -241,6 +284,7 @@ export class PortalAuthService {
 
   private async criarPedido(
     d: Destino,
+    teste: boolean,
   ): Promise<{ motivo: 'LIMITE' } | { motivo?: undefined; pedidoId: string; codigo?: string }> {
     const agora = new Date();
     const recentes = await this.prisma.preOcupacaoFamiliaSession.findMany({
@@ -249,7 +293,7 @@ export class PortalAuthService {
       select: { jti: true, codigoEnviadoEm: true, codigoHash: true, revokedAt: true, participanteId: true },
     });
     // Toque duplo ou página recarregada: segue valendo o código que acabou de sair
-    // (só para a mesma pessoa: o cônjuge não pode herdar o pedido do titular, nem o contrário)
+    // (só para a mesma pessoa: ninguém herda o pedido de outro da família)
     const ultimo = recentes.find((r) => (r.participanteId ?? null) === (d.participanteId ?? null));
     if (
       ultimo?.codigoHash &&
@@ -258,7 +302,6 @@ export class PortalAuthService {
     ) {
       return { pedidoId: ultimo.jti };
     }
-    const teste = await this.ehFamiliaDeTeste(d);
     if (!teste && recentes.length >= CODIGO_MAX_ENVIOS_DIA) return { motivo: 'LIMITE' };
 
     const pedidoId = randomUUID();
@@ -280,29 +323,16 @@ export class PortalAuthService {
     return teste ? { pedidoId } : { pedidoId, codigo };
   }
 
-  private async ehFamiliaDeTeste(d: Destino): Promise<boolean> {
-    const cpf = cpfDeTeste();
-    if (!cpf) return false;
-    const lead = await this.prisma.lead.findFirst({ where: { id: d.leadId, tenantId: d.tenantId }, select: { cpf: true } });
-    return digitos(lead?.cpf) === cpf;
-  }
-
-  private async enviar(d: Destino, pedidoId: string, codigo: string, ipAddress?: string) {
+  private async enviar(d: Pessoa, pedidoId: string, codigo: string, ipAddress?: string) {
     try {
       const leads = await this.getLeadsService();
-      const conjuge = d.participanteId ? await this.conjugeQueEntra(d, d.participanteId) : null;
-      const peloTitular = conjuge && !conjuge.temTelefoneProprio;
       const texto = (c: string) =>
-        peloTitular
-          ? `${conjuge.nome}, cônjuge no seu cadastro, pediu para entrar no Portal da Família. O código é ${c} e vale por 10 minutos. ` +
-            'Só passe este código se você concordar. Se não reconhece este pedido, avise a equipe.'
-          : `Seu código para entrar no Portal da Família é ${c}. ` +
-            'Ele vale por 10 minutos. Não passe este código para ninguém. Se não foi você que pediu, avise a equipe.';
+        `Código para ${d.nome} entrar no Portal da Família: ${c}. Ele vale por 10 minutos. ` +
+        'Passe este código só para essa pessoa. Se não reconhece este pedido, avise a equipe.';
       await leads.sendWhatsappMessage({ tenantId: d.tenantId, nome: 'Portal da Família' }, d.leadId, {
         message: texto(codigo),
         textoHistorico: texto('******'),
         abrirConversa: false,
-        participanteId: conjuge?.temTelefoneProprio ? d.participanteId : undefined,
       });
     } catch (e: any) {
       this.logger.error(`Falha ao enviar código do portal: familia=${d.familiaId} erro=${e?.message}`);
@@ -311,20 +341,6 @@ export class PortalAuthService {
       throw e;
     }
     await this.registrar(d, 'PORTAL_FAMILIA_CODIGO_ENVIADO', {}, ipAddress);
-  }
-
-  /** Sem telefone próprio válido (ou com o mesmo do titular), o código vai para o titular. */
-  private async conjugeQueEntra(d: Destino, participanteId: string) {
-    const p = await this.prisma.leadParticipante.findFirst({
-      where: { id: participanteId, leadId: d.leadId, tenantId: d.tenantId },
-      select: { nome: true, telefone: true, lead: { select: { telefone: true } } },
-    });
-    if (!p) throw new Error('Cônjuge não está mais no cadastro.');
-    const telefone = normalizePhoneBR(p.telefone);
-    return {
-      nome: p.nome.trim().split(/\s+/)[0],
-      temTelefoneProprio: isValidWhatsappNumber(telefone) && !mesmoTelefone(telefone, p.lead.telefone),
-    };
   }
 
   private registrar(
