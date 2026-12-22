@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { PortalReuniao, portalReunioes } from "@/lib/portal-familia.service";
 import { Aviso, PortalShell, cartao } from "../_components/PortalShell";
-import { CartaoReuniao } from "../_components/Reunioes";
+import { ListaReunioes } from "../_components/Reunioes";
 
 export default function PortalPresencasPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -48,14 +48,17 @@ export default function PortalPresencasPage() {
           {proximas.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Próximas reuniões</h2>
-              <div className="grid gap-4 xl:grid-cols-2">{proximas.map((r) => <CartaoReuniao key={r.id} slug={slug} r={r} />)}</div>
+              <ListaReunioes slug={slug} reunioes={proximas} />
             </section>
           )}
 
           <section className="space-y-3">
             <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Reuniões realizadas</h2>
-            {realizadas.length === 0 && <div className={`${cartao} text-base text-[var(--p-suave)]`}>Nenhuma reunião realizada ainda.</div>}
-            <div className="grid gap-4 xl:grid-cols-2">{realizadas.map((r) => <CartaoReuniao key={r.id} slug={slug} r={r} />)}</div>
+            {realizadas.length > 0 ? (
+              <ListaReunioes slug={slug} reunioes={realizadas} />
+            ) : (
+              <div className={`${cartao} text-base text-[var(--p-suave)]`}>Nenhuma reunião realizada ainda.</div>
+            )}
           </section>
         </>
       )}
