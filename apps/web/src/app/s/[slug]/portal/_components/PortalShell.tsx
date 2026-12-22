@@ -56,10 +56,14 @@ export function PortalShell({
   const [fimEm, setFimEm] = useState(0);
   const [semConexao, setSemConexao] = useState(false);
   const [soVer, setSoVer] = useState(false);
+  const [encerrada, setEncerrada] = useState(false);
   const { barra, tema, classe, estilos } = useAcessibilidade();
 
   const irParaSaida = useCallback(
-    (login: string) => startTransition(() => router.replace(`${base}/${emVisualizacao(slug) ? "ver" : login}`)),
+    (login: string) => {
+      if (emVisualizacao(slug)) setEncerrada(true);
+      else startTransition(() => router.replace(`${base}/${login}`));
+    },
     [slug, base, router],
   );
 
@@ -102,6 +106,14 @@ export function PortalShell({
     { href: `${base}/solicitacoes`, rotulo: "Minhas solicitações", icone: MessageSquare, ativo: em("/solicitacoes", "/nova", "/demandas") },
     { href: `${base}/informacoes`, rotulo: "Meus documentos e informações", icone: FolderOpen, ativo: em("/informacoes", "/documentos") },
   ];
+
+  if (encerrada) {
+    return (
+      <div style={tema} className={`${classe} flex min-h-screen items-center justify-center bg-[var(--p-fundo)] px-6 text-center text-lg text-[var(--p-texto)]`}>
+        <p role="status">Visualização encerrada. Pode fechar esta aba e voltar ao CRM.</p>
+      </div>
+    );
+  }
 
   if (nome === null) {
     return (
