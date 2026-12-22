@@ -1,10 +1,11 @@
 import { Body, Controller, Get, Param, Post, Request, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { FamiliaAuthGuard } from './familia-auth.guard';
 import { MinicursosService } from '../minicursos.service';
 import { PortalInscritoService } from './portal-inscrito.service';
 import { PortalAuthService } from './portal-auth.service';
+import { PortalLoginThrottlerGuard } from './portal-login-throttler.guard';
 import { PortalDemandasService } from './portal-demandas.service';
 
 @Controller('pre-ocupacao-portal')
@@ -16,11 +17,30 @@ export class PortalController {
     private readonly inscrito: PortalInscritoService,
   ) {}
 
-  @UseGuards(ThrottlerGuard)
+  @UseGuards(PortalLoginThrottlerGuard)
   @Throttle({ auth: { ttl: 900_000, limit: 10 } })
-  @Post(':slug/login')
-  login(@Request() req: any, @Param('slug') slug: string, @Body() body: { cpf: string; telefoneFinal: string }) {
-    return this.auth.login(slug, body?.cpf, body?.telefoneFinal, req.ip);
+  @Post(':slug/login/codigo')
+  pedirCodigo(@Request() req: any, @Param('slug') slug: string, @Body('cpf') cpf: unknown) {
+    return this.auth.pedirCodigo(slug, cpf, req.ip);
+  }
+
+  @UseGuards(PortalLoginThrottlerGuard)
+  @Throttle({ auth: { ttl: 900_000, limit: 10 } })
+  @Post(':slug/login/confirmar')
+  confirmarCodigo(
+    @Request() req: any,
+    @Param('slug') slug: string,
+    @Body('pedidoId') pedidoId: unknown,
+    @Body('codigo') codigo: unknown,
+  ) {
+    return this.auth.confirmarCodigo(slug, pedidoId, codigo, req.ip);
+  }
+
+  /** Novo código para ganhar mais 3 horas; confirma pelo mesmo endpoint do login. */
+  @UseGuards(FamiliaAuthGuard)
+  @Post('renovar')
+  renovar(@Request() req: any) {
+    return this.auth.pedirRenovacao(req.familia, req.ip);
   }
 
   @UseGuards(FamiliaAuthGuard)
@@ -32,7 +52,7 @@ export class PortalController {
   @UseGuards(FamiliaAuthGuard)
   @Get('me')
   me(@Request() req: any) {
-    return this.auth.me(req.familia.familiaId);
+    return this.auth.me(req.familia);
   }
 
   @UseGuards(FamiliaAuthGuard)
@@ -73,18 +93,6 @@ export class PortalController {
   }
 
   @UseGuards(FamiliaAuthGuard)
-  @Post('codigo')
-  enviarCodigo(@Request() req: any) {
-    return this.inscrito.enviarCodigo(req.familia, req.ip);
-  }
-
-  @UseGuards(FamiliaAuthGuard)
-  @Post('codigo/confirmar')
-  confirmarCodigo(@Request() req: any, @Body('codigo') codigo: unknown) {
-    return this.inscrito.confirmarCodigo(req.familia, codigo, req.ip);
-  }
-
-  @UseGuards(FamiliaAuthGuard)
   @Get('documentos')
   meusDocumentos(@Request() req: any) {
     return this.inscrito.meusDocumentos(req.familia);
@@ -117,7 +125,7 @@ export class PortalController {
 
   @UseGuards(FamiliaAuthGuard)
   @Post('demandas/:id/andamentos')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024, files: 1 } }))
   adicionarAndamento(
     @Request() req: any,
     @Param('id') id: string,

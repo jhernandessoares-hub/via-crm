@@ -1,0 +1,117 @@
+import { hashConviteToken } from '../pre-ocupacao-convite-token.util';
+import { FamiliaAuthGuard } from './familia-auth.guard';
+import { PortalAuthService, SESSAO_MS } from './portal-auth.service';
+
+const familia = (id: string, cpf: string) => ({ id, leadId: `l-${id}`, lead: { cpf } });
+const ctx = { familiaId: 'f1', tenantId: 't1', leadId: 'l-f1', jti: 'j1', nomeFamilia: 'Ana', expiraEm: new Date() };
+
+function montar() {
+  const sessao = {
+    findMany: jest.fn().mockResolvedValue([]),
+    findUnique: jest.fn().mockResolvedValue({ familiaId: 'f1', familia: { leadId: 'l-f1' } }),
+    create: jest.fn(),
+    updateMany: jest.fn(),
+    deleteMany: jest.fn(),
+  };
+  const prisma: any = {
+    tenantSite: { findUnique: jest.fn().mockResolvedValue({ tenantId: 't1' }) },
+    preOcupacaoFamilia: { findMany: jest.fn().mockResolvedValue([familia('f1', '111.444.777-35')]) },
+    preOcupacaoFamiliaSession: sessao,
+  };
+  const jwt = { sign: jest.fn().mockReturnValue('token') };
+  const svc = new PortalAuthService(prisma, jwt as any, { log: jest.fn() } as any, {} as any);
+  const enviar = jest.fn();
+  (svc as any).getLeadsService = async () => ({ sendWhatsappMessage: enviar });
+  return { svc, prisma, sessao, jwt, enviar };
+}
+const aguardarEnvio = () => new Promise((r) => setImmediate(r));
+
+describe('PortalAuthService', () => {
+  const antes = process.env.WEBHOOK_HMAC_SECRET;
+  beforeAll(() => (process.env.WEBHOOK_HMAC_SECRET = 'teste'));
+  afterAll(() => {
+    if (antes === undefined) delete process.env.WEBHOOK_HMAC_SECRET;
+    else process.env.WEBHOOK_HMAC_SECRET = antes;
+  });
+
+  it('envia o código, guarda só o hash e não o deixa no histórico', async () => {
+    const { svc, sessao, enviar } = montar();
+    const { pedidoId } = await svc.pedirCodigo('sp9', '111.444.777-35');
+    await aguardarEnvio();
+    const [, leadId, msg] = enviar.mock.calls[0];
+    const codigo = msg.message.match(/\d{6}/)[0];
+    expect(leadId).toBe('l-f1');
+    expect(msg.textoHistorico).not.toContain(codigo);
+    const { data } = sessao.create.mock.calls[0][0];
+    expect(data).toMatchObject({ jti: pedidoId, codigoHash: hashConviteToken(`${pedidoId}:${codigo}`) });
+    expect(data.liberadoAte).toBeUndefined();
+  });
+
+  it('responde igual para CPF desconhecido, repetido, no limite ou com falha no envio', async () => {
+    const formato = { pedidoId: expect.any(String) };
+    const { svc, prisma, sessao, enviar } = montar();
+    expect(await svc.pedirCodigo('sp9', '52998224725')).toEqual(formato);
+    prisma.preOcupacaoFamilia.findMany.mockResolvedValueOnce([familia('f1', '11144477735'), familia('f2', '11144477735')]);
+    expect(await svc.pedirCodigo('sp9', '11144477735')).toEqual(formato);
+    const velho = new Date(Date.now() - 3_600_000);
+    sessao.findMany.mockResolvedValueOnce(Array(12).fill({ jti: 'x', codigoEnviadoEm: velho, codigoHash: null, revokedAt: null }));
+    expect(await svc.pedirCodigo('sp9', '11144477735')).toEqual(formato);
+    expect(sessao.create).not.toHaveBeenCalled();
+    enviar.mockRejectedValueOnce(new Error('WhatsApp fora'));
+    expect(await svc.pedirCodigo('sp9', '11144477735')).toEqual(formato);
+    await aguardarEnvio();
+    expect(sessao.deleteMany).toHaveBeenCalled();
+  });
+
+  it('pedir de novo em menos de 1 minuto mantém o código que já saiu', async () => {
+    const { svc, sessao, enviar } = montar();
+    sessao.findMany.mockResolvedValue([{ jti: 'atual', codigoEnviadoEm: new Date(), codigoHash: 'h', revokedAt: null }]);
+    expect(await svc.pedirCodigo('sp9', '11144477735')).toEqual({ pedidoId: 'atual' });
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it('código certo abre 3 horas; errado, vencido ou de outro site não abre', async () => {
+    const { svc, sessao, jwt } = montar();
+    sessao.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(svc.confirmarCodigo('sp9', 'p1', '123456')).rejects.toThrow('incorreto ou vencido');
+    sessao.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    await expect(svc.confirmarCodigo('sp9', 'p1', '123456')).rejects.toThrow('incorreto ou vencido');
+    expect(jwt.sign).not.toHaveBeenCalled();
+    sessao.updateMany.mockClear();
+    sessao.updateMany.mockResolvedValue({ count: 1 });
+    expect(await svc.confirmarCodigo('sp9', 'p1', '123456')).toEqual({ token: 'token', restanteMs: 3 * 3_600_000 });
+    const [gasta, abre] = sessao.updateMany.mock.calls.map((c: any) => c[0]);
+    expect(gasta.where).toMatchObject({ jti: 'p1', revokedAt: null, familia: { tenantId: 't1', status: 'ATIVA' } });
+    expect(abre.where.codigoHash).toBe(hashConviteToken('p1:123456'));
+    expect(abre.data.liberadoAte.getTime()).toBeLessThanOrEqual(Date.now() + SESSAO_MS);
+  });
+
+  it('na renovação, avisa quando o WhatsApp falha', async () => {
+    const { svc, enviar } = montar();
+    enviar.mockRejectedValueOnce(new Error('fora'));
+    await expect(svc.pedirRenovacao(ctx)).rejects.toThrow('Não conseguimos enviar');
+  });
+});
+
+describe('FamiliaAuthGuard', () => {
+  const abrir = (sessao: any) => {
+    const req: any = { headers: { authorization: 'Bearer x' } };
+    const prisma: any = {
+      preOcupacaoFamiliaSession: { findUnique: jest.fn().mockResolvedValue(sessao) },
+      preOcupacaoFamilia: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'f1', tenantId: 't1', leadId: 'l1', lead: { nome: 'Ana', nomeCorreto: null } }),
+      },
+    };
+    const jwt: any = { verify: () => ({ isFamiliaPortal: true, sub: 'f1', jti: 'j1', tenantId: 't1' }) };
+    return new FamiliaAuthGuard(jwt, prisma).canActivate({ switchToHttp: () => ({ getRequest: () => req }) } as any);
+  };
+  const depois = new Date(Date.now() + 60_000);
+
+  it('só aceita sessão com código confirmado e dentro das 3 horas', async () => {
+    const base = { familiaId: 'f1', revokedAt: null, expiresAt: depois };
+    await expect(abrir({ ...base, liberadoAte: depois })).resolves.toBe(true);
+    await expect(abrir({ ...base, liberadoAte: null })).rejects.toThrow('expirada'); // login antigo
+    await expect(abrir({ ...base, liberadoAte: new Date(Date.now() - 1) })).rejects.toThrow('expirada');
+    await expect(abrir({ ...base, liberadoAte: depois, revokedAt: new Date() })).rejects.toThrow('expirada');
+  });
+});

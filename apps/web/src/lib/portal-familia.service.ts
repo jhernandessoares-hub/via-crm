@@ -46,6 +46,7 @@ export type PortalDemanda = {
 export type PortalFamiliaSession = {
   familia: { numero: number; status: string };
   lead: { nome: string; numero: number | null };
+  restanteMs: number;
 };
 
 function tokenKey(slug: string) {
@@ -86,13 +87,24 @@ async function portalFetch(slug: string, path: string, opts?: RequestInit) {
   return res.status === 204 ? null : res.json();
 }
 
-export async function portalLogin(slug: string, cpf: string, telefoneFinal: string) {
-  const data = await portalFetch(slug, `/pre-ocupacao-portal/${slug}/login`, {
+/** Pede o código de acesso. A resposta é a mesma para qualquer CPF, esteja ou não no cadastro. */
+export async function portalPedirCodigo(slug: string, cpf: string): Promise<{ pedidoId: string }> {
+  return portalFetch(slug, `/pre-ocupacao-portal/${slug}/login/codigo`, { method: "POST", body: JSON.stringify({ cpf }) });
+}
+
+/** Código para ganhar mais 3 horas, pedido por quem já está dentro. */
+export async function portalPedirRenovacao(slug: string): Promise<{ pedidoId: string }> {
+  return portalFetch(slug, `/pre-ocupacao-portal/renovar`, { method: "POST" });
+}
+
+/** Confirma o código (do login ou da renovação), guarda o acesso e devolve quanto tempo ele dura. */
+export async function portalConfirmarCodigo(slug: string, pedidoId: string, codigo: string): Promise<number> {
+  const data = await portalFetch(slug, `/pre-ocupacao-portal/${slug}/login/confirmar`, {
     method: "POST",
-    body: JSON.stringify({ cpf, telefoneFinal }),
+    body: JSON.stringify({ pedidoId, codigo }),
   });
   setPortalToken(slug, data.token);
-  return data as { token: string; familia: { nome: string; numero: number } };
+  return data.restanteMs;
 }
 
 export async function portalLogout(slug: string) {
@@ -171,7 +183,6 @@ export async function portalReunioes(slug: string): Promise<PortalReuniao[]> {
 }
 
 export type PortalInformacoes = {
-  liberado: boolean;
   nome: string;
   cpf: string | null;
   telefone: string | null;
@@ -189,7 +200,6 @@ export type PortalInformacoes = {
 };
 
 export type PortalDocumentos = {
-  liberado: boolean;
   documentos: { id: string; nome: string; tipo: string; participanteNome: string | null; criadoEm: string }[];
 };
 
@@ -218,14 +228,6 @@ export async function portalMinhasInformacoes(slug: string): Promise<PortalInfor
 
 export async function portalMeusDocumentos(slug: string): Promise<PortalDocumentos> {
   return portalFetch(slug, `/pre-ocupacao-portal/documentos`);
-}
-
-export async function portalEnviarCodigo(slug: string): Promise<{ telefone: string }> {
-  return portalFetch(slug, `/pre-ocupacao-portal/codigo`, { method: "POST" });
-}
-
-export async function portalConfirmarCodigo(slug: string, codigo: string): Promise<{ liberadoAte: string }> {
-  return portalFetch(slug, `/pre-ocupacao-portal/codigo/confirmar`, { method: "POST", body: JSON.stringify({ codigo }) });
 }
 
 /**

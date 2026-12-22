@@ -11,7 +11,6 @@ import {
   portalMinhasInformacoes,
 } from "@/lib/portal-familia.service";
 import { Aviso, PortalShell, cartao } from "../_components/PortalShell";
-import { CodigoWhatsapp } from "../_components/CodigoWhatsapp";
 
 const VINCULO: Record<string, string> = { CONJUGE: "Cônjuge", SOCIO: "Sócio(a)", FIADOR: "Fiador(a)" };
 
@@ -79,13 +78,11 @@ export default function PortalDocumentosInformacoesPage() {
       await portalAbrirArquivo(slug, `/pre-ocupacao-portal/documentos/${id}/arquivo`);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível abrir o documento.");
-      carregar(); // a liberação de 1 hora pode ter vencido
     } finally {
       setAbrindo(null);
     }
   }
 
-  const liberado = !!info?.liberado;
   const titulo = (tipo: string) => TIPO_DOCUMENTO[tipo] ?? "Outros documentos";
 
   return (
@@ -152,14 +149,6 @@ export default function PortalDocumentosInformacoesPage() {
             </section>
           )}
 
-          {!liberado && (
-            <CodigoWhatsapp
-              slug={slug}
-              motivo="Para sua segurança, o CPF, o telefone e os documentos completos só aparecem depois de confirmar um código enviado ao WhatsApp do seu cadastro."
-              onLiberado={carregar}
-            />
-          )}
-
           <section className="space-y-3">
             <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Meus documentos</h2>
             {docs?.documentos.length === 0 && <div className={`${cartao} text-lg text-[var(--p-texto)]`}>Nenhum documento.</div>}
@@ -174,15 +163,13 @@ export default function PortalDocumentosInformacoesPage() {
                       {d.nome}
                     </p>
                   </div>
-                  {liberado && (
-                    <button
-                      onClick={() => abrir(d.id)}
-                      disabled={abrindo !== null}
-                      className="shrink-0 rounded-full bg-[var(--p-destaque)] px-5 py-2.5 text-base font-semibold text-[var(--p-destaque-texto)] hover:opacity-90 disabled:opacity-50"
-                    >
-                      {abrindo === d.id ? "Abrindo..." : "Abrir"}
-                    </button>
-                  )}
+                  <button
+                    onClick={() => abrir(d.id)}
+                    disabled={abrindo !== null}
+                    className="shrink-0 rounded-full bg-[var(--p-destaque)] px-5 py-2.5 text-base font-semibold text-[var(--p-destaque-texto)] hover:opacity-90 disabled:opacity-50"
+                  >
+                    {abrindo === d.id ? "Abrindo..." : "Abrir"}
+                  </button>
                 </div>
               ))}
             </div>

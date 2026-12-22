@@ -8,6 +8,7 @@ export interface FamiliaPortalRequestContext {
   leadId: string;
   jti: string;
   nomeFamilia: string;
+  expiraEm: Date;
 }
 
 /**
@@ -41,12 +42,19 @@ export class FamiliaAuthGuard implements CanActivate {
     const session = await this.prisma.preOcupacaoFamiliaSession.findUnique({
       where: { jti: payload.jti },
     });
-    if (!session || session.revokedAt || session.expiresAt < new Date() || session.familiaId !== payload.sub) {
+    // Sem `liberadoAte` = nasceu do login antigo (sem código): precisa entrar de novo
+    if (
+      !session ||
+      session.revokedAt ||
+      !session.liberadoAte ||
+      session.liberadoAte < new Date() ||
+      session.familiaId !== payload.sub
+    ) {
       throw new UnauthorizedException('Sessão inválida ou expirada.');
     }
 
     const familia = await this.prisma.preOcupacaoFamilia.findFirst({
-      where: { id: payload.sub, tenantId: payload.tenantId, status: 'ATIVA' },
+      where: { id: payload.sub, tenantId: payload.tenantId, status: 'ATIVA', lead: { deletedAt: null } },
       select: { id: true, tenantId: true, leadId: true, lead: { select: { nome: true, nomeCorreto: true } } },
     });
     if (!familia) throw new UnauthorizedException('Acesso não disponível para esta família.');
@@ -57,6 +65,7 @@ export class FamiliaAuthGuard implements CanActivate {
       leadId: familia.leadId,
       jti: payload.jti,
       nomeFamilia: familia.lead.nomeCorreto || familia.lead.nome,
+      expiraEm: session.liberadoAte,
     };
     req.familia = context;
     return true;

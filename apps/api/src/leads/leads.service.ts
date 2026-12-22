@@ -2949,6 +2949,14 @@ async updateQualification(tenantId: string, leadId: string, data: {
   }
   if ((data as any).cadastroOrigem !== undefined) updateData.cadastroOrigem = (data as any).cadastroOrigem;
 
+  // Trocou o telefone: derruba o portal da família aberto (e códigos pendentes) no número anterior
+  if (updateData.telefone !== undefined) {
+    await this.prisma.preOcupacaoFamiliaSession.updateMany({
+      where: { revokedAt: null, familia: { leadId, lead: { tenantId, telefone: { not: updateData.telefone } } } },
+      data: { revokedAt: new Date() },
+    });
+  }
+
   const updated = await this.prisma.lead.update({
     where: { id: leadId, tenantId },
     data: updateData,
@@ -3613,6 +3621,8 @@ async listTransitions(user: any, leadId: string) {
     }
 
 const text = this.pickMessage(input);
+// Conteúdo sigiloso (ex.: código de acesso) vai ao WhatsApp, mas não fica legível no histórico
+const textoHistorico: string = typeof input?.textoHistorico === 'string' ? input.textoHistorico : text;
 
 const aiAssistancePercentRaw =
   typeof input?.aiAssistancePercent === 'number'
@@ -3662,7 +3672,7 @@ const aiAssistanceLabel =
               to: toPhone,
               sessionId: activeSessionId,
               type: 'text',
-              message: text,
+              message: textoHistorico,
               error: sendErr?.message || String(sendErr),
               aiAssistancePercent,
               aiAssistanceLabel,
@@ -3684,9 +3694,9 @@ const aiAssistanceLabel =
             sessionId: activeSessionId,
             remoteJid: sent?.jid ?? null,
             type: 'text',
-            text,
-            message: text,
-            body: text,
+            text: textoHistorico,
+            message: textoHistorico,
+            body: textoHistorico,
             aiAssistancePercent,
             aiAssistanceLabel,
             enviadoPorNome: aiAssistancePercent < 100 ? (user.nome ?? null) : null,
@@ -3720,7 +3730,7 @@ const aiAssistanceLabel =
           payloadRaw: {
             to: toPhone,
             type: 'text',
-            message: text,
+            message: textoHistorico,
             error: sendErr?.message || String(sendErr),
             aiAssistancePercent,
             aiAssistanceLabel,
@@ -3745,9 +3755,9 @@ const aiAssistanceLabel =
         payloadRaw: {
           to: result.to,
           type: 'text',
-          text: { body: text },
-          message: text,
-          body: text,
+          text: { body: textoHistorico },
+          message: textoHistorico,
+          body: textoHistorico,
           messageId,
           metaResponse: result.metaResponse,
           aiAssistancePercent,

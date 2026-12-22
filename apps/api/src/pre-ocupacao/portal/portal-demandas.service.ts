@@ -30,7 +30,9 @@ export class PortalDemandasService {
   }
 
   async detalhe(tenantId: string, familiaId: string, id: string) {
-    return this.assertOwnership(tenantId, familiaId, id);
+    // O cadastro vem junto para a equipe (CPF, dados internos): não vai para o portal
+    const { familia: _familia, ...demanda } = await this.assertOwnership(tenantId, familiaId, id);
+    return demanda;
   }
 
   async criar(
