@@ -191,9 +191,10 @@ export class MinicursosService {
       .map((m) => this.resumoFamilia(m));
   }
 
-  async abrirDaFamilia(tenantId: string, familiaId: string, id: string) {
+  /** `soVer`: aberto pela equipe no lugar da família, então não marca que a família abriu. */
+  async abrirDaFamilia(tenantId: string, familiaId: string, id: string, soVer = false) {
     const m = await this.publicadoOuErro(tenantId, familiaId, id);
-    if (!m.progressos[0]?.abertoEm) {
+    if (!soVer && !m.progressos[0]?.abertoEm) {
       const abertoEm = new Date();
       await this.prisma.preOcupacaoMinicursoProgresso.upsert({
         where: { minicursoId_familiaId: { minicursoId: id, familiaId } },
@@ -212,10 +213,10 @@ export class MinicursosService {
     };
   }
 
-  async apresentacaoDaFamilia(tenantId: string, familiaId: string, id: string) {
+  async apresentacaoDaFamilia(tenantId: string, familiaId: string, id: string, soVer = false) {
     const m = await this.publicadoOuErro(tenantId, familiaId, id);
     const arquivo = await this.baixarApresentacao(m);
-    if (!m.progressos[0]?.apresentacaoVistaEm) {
+    if (!soVer && !m.progressos[0]?.apresentacaoVistaEm) {
       const agora = new Date();
       await this.prisma.preOcupacaoMinicursoProgresso.upsert({
         where: { minicursoId_familiaId: { minicursoId: id, familiaId } },

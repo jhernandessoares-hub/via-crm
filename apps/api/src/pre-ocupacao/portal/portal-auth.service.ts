@@ -11,6 +11,8 @@ import type { FamiliaPortalRequestContext } from './familia-auth.guard';
 
 const MINUTO = 60_000;
 export const SESSAO_MS = 3 * 60 * MINUTO;
+/** Dono da conta vendo o portal como a família. */
+export const VISUALIZACAO_MS = 30 * MINUTO;
 const CODIGO_VALIDADE_MS = 10 * MINUTO;
 const CODIGO_INTERVALO_MS = MINUTO;
 const CODIGO_MAX_TENTATIVAS = 5;
@@ -160,6 +162,38 @@ export class PortalAuthService {
     return { token, restanteMs: SESSAO_MS };
   }
 
+  /** Abre o portal como a família, a partir do CRM: só leitura (ver FamiliaAuthGuard) e com registro de quem abriu. */
+  async visualizarComo(tenantId: string, familiaId: string, userId: string, ipAddress?: string) {
+    const [familia, site] = await Promise.all([
+      this.prisma.preOcupacaoFamilia.findFirst({
+        where: { id: familiaId, tenantId, status: 'ATIVA', lead: { deletedAt: null } },
+        select: { id: true },
+      }),
+      this.prisma.tenantSite.findFirst({ where: { tenantId }, select: { slug: true } }),
+    ]);
+    if (!familia) throw new NotFoundException('Família não encontrada ou sem acesso ativo ao portal.');
+    if (!site) throw new NotFoundException('Este empreendimento ainda não tem site com portal.');
+
+    const jti = randomUUID();
+    const expiraEm = new Date(Date.now() + VISUALIZACAO_MS);
+    await this.prisma.preOcupacaoFamiliaSession.create({
+      data: { jti, familiaId, expiresAt: expiraEm, liberadoAte: expiraEm },
+    });
+    await this.audit.log({
+      tenantId,
+      userId,
+      action: 'PORTAL_FAMILIA_VISUALIZADO',
+      resourceType: 'PreOcupacaoFamilia',
+      resourceId: familiaId,
+      ipAddress,
+    });
+    const token = this.jwt.sign(
+      { sub: familiaId, tenantId, jti, isFamiliaPortal: true, visualizadoPor: userId },
+      { expiresIn: VISUALIZACAO_MS / 1000 },
+    );
+    return { slug: site.slug, token };
+  }
+
   async logout(jti: string) {
     await this.prisma.preOcupacaoFamiliaSession.updateMany({
       where: { jti, revokedAt: null },
@@ -179,6 +213,7 @@ export class PortalAuthService {
       lead: { nome: familia.lead.nomeCorreto || familia.lead.nome, numero: familia.lead.numero },
       // Em duração, não em hora: o relógio do celular pode estar errado
       restanteMs: Math.max(0, f.expiraEm.getTime() - Date.now()),
+      visualizacao: !!f.visualizadoPor,
     };
   }
 

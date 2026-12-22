@@ -8,6 +8,7 @@ import { FamiliaAuthGuard } from './familia-auth.guard';
 import { PortalAuthService } from './portal-auth.service';
 import { PortalDemandasService } from './portal-demandas.service';
 import { PortalController } from './portal.controller';
+import { PortalVisualizacaoController } from './portal-visualizacao.controller';
 import { ConviteController } from './convite.controller';
 import { ConviteService } from './convite.service';
 import { QuestionarioPublicoController } from './questionario-publico.controller';
@@ -17,7 +18,7 @@ import { AssembleiaPublicoService } from './assembleia-publico.service';
 
 @Module({
   imports: [PrismaModule, PreOcupacaoModule, LeadDocumentsModule, JwtModule.register({ secret: process.env.JWT_SECRET })],
-  controllers: [PortalController, ConviteController, QuestionarioPublicoController, AssembleiaPublicoController],
+  controllers: [PortalController, PortalVisualizacaoController, ConviteController, QuestionarioPublicoController, AssembleiaPublicoController],
   providers: [FamiliaAuthGuard, PortalAuthService, PortalDemandasService, ConviteService, QuestionarioPublicoService, AssembleiaPublicoService, PortalInscritoService],
 })
 export class PreOcupacaoPortalModule {}

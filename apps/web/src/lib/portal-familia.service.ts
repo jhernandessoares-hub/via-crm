@@ -47,23 +47,44 @@ export type PortalFamiliaSession = {
   familia: { numero: number; status: string };
   lead: { nome: string; numero: number | null };
   restanteMs: number;
+  /** Alguém do CRM vendo no lugar da família. */
+  visualizacao: boolean;
 };
 
 function tokenKey(slug: string) {
   return `portalFamiliaToken_${slug}`;
 }
 
+// Modo "só ver" do CRM: o acesso vive só na aba. A chave vazia marca uma visualização já
+// encerrada, para a aba não cair no login de outra família salvo neste navegador.
+function chaveVer(slug: string) {
+  return `portalFamiliaVer_${slug}`;
+}
+
+export function emVisualizacao(slug: string): boolean {
+  return typeof window !== "undefined" && sessionStorage.getItem(chaveVer(slug)) !== null;
+}
+
+export function iniciarVisualizacao(slug: string, token: string) {
+  sessionStorage.setItem(chaveVer(slug), token);
+}
+
 export function getPortalToken(slug: string): string | null {
   if (typeof window === "undefined") return null;
+  if (emVisualizacao(slug)) return sessionStorage.getItem(chaveVer(slug)) || null;
   return localStorage.getItem(tokenKey(slug));
 }
 
 export function setPortalToken(slug: string, token: string) {
-  if (typeof window !== "undefined") localStorage.setItem(tokenKey(slug), token);
+  if (typeof window === "undefined") return;
+  sessionStorage.removeItem(chaveVer(slug));
+  localStorage.setItem(tokenKey(slug), token);
 }
 
 export function clearPortalToken(slug: string) {
-  if (typeof window !== "undefined") localStorage.removeItem(tokenKey(slug));
+  if (typeof window === "undefined") return;
+  if (emVisualizacao(slug)) sessionStorage.setItem(chaveVer(slug), "");
+  else localStorage.removeItem(tokenKey(slug));
 }
 
 async function portalFetch(slug: string, path: string, opts?: RequestInit) {

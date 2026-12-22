@@ -20,11 +20,14 @@ function formatar(ms: number) {
 export function TempoDeAcesso({
   slug,
   fimEm,
+  soVer,
   onRenovado,
   onFim,
 }: {
   slug: string;
   fimEm: number;
+  /** Visualização pelo CRM: não renova, é só abrir de novo pelo botão. */
+  soVer: boolean;
   onRenovado: (fimEm: number) => void;
   onFim: () => void;
 }) {
@@ -74,7 +77,7 @@ export function TempoDeAcesso({
           Tempo de acesso: <strong className="tabular-nums">{formatar(falta)}</strong>
         </span>
       </p>
-      {falta <= AVISO_MS && falta > 0 && (
+      {!soVer && falta <= AVISO_MS && falta > 0 && (
         <section
           aria-label="Seu tempo está acabando"
           className="fixed inset-x-3 bottom-3 z-40 mx-auto max-h-[80vh] max-w-md space-y-3 overflow-y-auto rounded-2xl border-2 border-[var(--p-destaque)] bg-[var(--p-cartao)] p-5 shadow-xl"

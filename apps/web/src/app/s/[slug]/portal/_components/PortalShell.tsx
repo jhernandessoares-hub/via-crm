@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ReactNode, createContext, startTransition, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CalendarCheck, ChevronLeft, FolderOpen, Home, LogOut, Menu, MessageSquare, X } from "lucide-react";
-import { getPortalToken, portalLogout, portalMe } from "@/lib/portal-familia.service";
+import { emVisualizacao, getPortalToken, portalLogout, portalMe } from "@/lib/portal-familia.service";
 import { useAcessibilidade } from "./Acessibilidade";
 import { TempoDeAcesso } from "./TempoDeAcesso";
 
@@ -55,35 +55,42 @@ export function PortalShell({
   const [menuAberto, setMenuAberto] = useState(false);
   const [fimEm, setFimEm] = useState(0);
   const [semConexao, setSemConexao] = useState(false);
+  const [soVer, setSoVer] = useState(false);
   const { barra, tema, classe, estilos } = useAcessibilidade();
+
+  const irParaSaida = useCallback(
+    (login: string) => startTransition(() => router.replace(`${base}/${emVisualizacao(slug) ? "ver" : login}`)),
+    [slug, base, router],
+  );
 
   const entrar = useCallback(() => {
     if (!getPortalToken(slug)) {
-      startTransition(() => router.replace(`${base}/login`));
+      irParaSaida("login");
       return;
     }
     portalMe(slug)
       .then((me) => {
         setFimEm(Date.now() + me.restanteMs);
         setNome(me.lead.nome);
+        setSoVer(me.visualizacao);
         setSemConexao(false);
       })
       .catch(() => {
         // Só o 401 apaga o token. Internet ruim não pode custar outro código à família
         if (getPortalToken(slug)) setSemConexao(true);
-        else startTransition(() => router.replace(`${base}/login?tempo=1`));
+        else irParaSaida("login?tempo=1");
       });
-  }, [slug, base, router]);
+  }, [slug, irParaSaida]);
   useEffect(entrar, [entrar]);
 
   const encerrar = useCallback(() => {
     void portalLogout(slug).catch(() => undefined);
-    startTransition(() => router.replace(`${base}/login?tempo=1`));
-  }, [slug, base, router]);
+    irParaSaida("login?tempo=1");
+  }, [slug, irParaSaida]);
 
   async function sair() {
     await portalLogout(slug).catch(() => undefined);
-    startTransition(() => router.replace(`${base}/login`));
+    irParaSaida("login");
   }
 
   // No domínio próprio do site o caminho visível pode vir sem /s/<slug>
@@ -190,9 +197,19 @@ export function PortalShell({
         )}
 
         <main className="lg:pl-72">
+          {soVer && (
+            <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-[#1E2A32] px-4 py-3 text-base text-white sm:px-8 lg:top-0 lg:px-10">
+              <p>
+                Você está vendo o portal de <strong>{nome}</strong>. Só para ver: nada é gravado.
+              </p>
+              <button onClick={sair} className="min-h-11 rounded-full border-2 border-white px-4 font-semibold">
+                Encerrar
+              </button>
+            </div>
+          )}
           <div className="mx-auto max-w-6xl space-y-6 px-4 py-5 sm:px-8 lg:px-10 lg:py-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <TempoDeAcesso slug={slug} fimEm={fimEm} onRenovado={setFimEm} onFim={encerrar} />
+              <TempoDeAcesso slug={slug} fimEm={fimEm} soVer={soVer} onRenovado={setFimEm} onFim={encerrar} />
               {barra}
             </div>
             {voltar && (

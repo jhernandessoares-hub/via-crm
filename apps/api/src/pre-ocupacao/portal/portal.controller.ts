@@ -64,13 +64,13 @@ export class PortalController {
   @UseGuards(FamiliaAuthGuard)
   @Get('minicursos/:id')
   abrirMinicurso(@Request() req: any, @Param('id') id: string) {
-    return this.minicursos.abrirDaFamilia(req.familia.tenantId, req.familia.familiaId, id);
+    return this.minicursos.abrirDaFamilia(req.familia.tenantId, req.familia.familiaId, id, !!req.familia.visualizadoPor);
   }
 
   @UseGuards(FamiliaAuthGuard)
   @Get('minicursos/:id/apresentacao')
   async apresentacaoMinicurso(@Request() req: any, @Param('id') id: string) {
-    const f = await this.minicursos.apresentacaoDaFamilia(req.familia.tenantId, req.familia.familiaId, id);
+    const f = await this.minicursos.apresentacaoDaFamilia(req.familia.tenantId, req.familia.familiaId, id, !!req.familia.visualizadoPor);
     return new StreamableFile(f.stream, { type: f.mimeType });
   }
 

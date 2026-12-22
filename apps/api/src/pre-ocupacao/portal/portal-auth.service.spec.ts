@@ -109,6 +109,19 @@ describe('PortalAuthService', () => {
     }
   });
 
+  it('ver como a família: 30 minutos, registra quem abriu e respeita o tenant', async () => {
+    const { svc, prisma, sessao, jwt } = montar();
+    const log = (svc as any).audit.log;
+    prisma.tenantSite.findFirst = jest.fn().mockResolvedValue({ slug: 'sp9' });
+    prisma.preOcupacaoFamilia.findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: 'f1' });
+    await expect(svc.visualizarComo('t1', 'de-outro', 'u1')).rejects.toThrow('não encontrada');
+    expect(await svc.visualizarComo('t1', 'f1', 'u1')).toEqual({ slug: 'sp9', token: 'token' });
+    expect(prisma.preOcupacaoFamilia.findFirst.mock.calls[1][0].where).toMatchObject({ id: 'f1', tenantId: 't1', status: 'ATIVA' });
+    expect(jwt.sign).toHaveBeenCalledWith(expect.objectContaining({ visualizadoPor: 'u1' }), { expiresIn: 1800 });
+    expect(sessao.create).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', action: 'PORTAL_FAMILIA_VISUALIZADO', resourceId: 'f1' }));
+  });
+
   it('na renovação, avisa quando o WhatsApp falha', async () => {
     const { svc, enviar } = montar();
     enviar.mockRejectedValueOnce(new Error('fora'));
@@ -117,18 +130,30 @@ describe('PortalAuthService', () => {
 });
 
 describe('FamiliaAuthGuard', () => {
-  const abrir = (sessao: any) => {
-    const req: any = { headers: { authorization: 'Bearer x' } };
+  const abrir = (sessao: any, extra: any = {}, pedido: any = { method: 'GET', path: '/me' }) => {
+    const req: any = { headers: { authorization: 'Bearer x' }, ...pedido };
     const prisma: any = {
       preOcupacaoFamiliaSession: { findUnique: jest.fn().mockResolvedValue(sessao) },
       preOcupacaoFamilia: {
         findFirst: jest.fn().mockResolvedValue({ id: 'f1', tenantId: 't1', leadId: 'l1', lead: { nome: 'Ana', nomeCorreto: null } }),
       },
     };
-    const jwt: any = { verify: () => ({ isFamiliaPortal: true, sub: 'f1', jti: 'j1', tenantId: 't1' }) };
+    const jwt: any = { verify: () => ({ isFamiliaPortal: true, sub: 'f1', jti: 'j1', tenantId: 't1', ...extra }) };
     return new FamiliaAuthGuard(jwt, prisma).canActivate({ switchToHttp: () => ({ getRequest: () => req }) } as any);
   };
   const depois = new Date(Date.now() + 60_000);
+
+  it('quem está só vendo lê e sai, mas não grava nada', async () => {
+    const sessao = { familiaId: 'f1', revokedAt: null, liberadoAte: depois };
+    const ver = { visualizadoPor: 'u1' };
+    const rota = (method: string, path: string) => ({ method, path: `/pre-ocupacao-portal/${path}` });
+    await expect(abrir(sessao, ver, rota('GET', 'documentos'))).resolves.toBe(true);
+    await expect(abrir(sessao, ver, rota('POST', 'logout'))).resolves.toBe(true);
+    for (const p of ['demandas', 'minicursos/m1/respostas', 'renovar']) {
+      await expect(abrir(sessao, ver, rota('POST', p))).rejects.toThrow('Nada é gravado');
+      await expect(abrir(sessao, {}, rota('POST', p))).resolves.toBe(true);
+    }
+  });
 
   it('só aceita sessão com código confirmado e dentro das 3 horas', async () => {
     const base = { familiaId: 'f1', revokedAt: null, expiresAt: depois };

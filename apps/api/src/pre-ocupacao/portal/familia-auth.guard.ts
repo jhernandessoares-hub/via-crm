@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -9,6 +9,8 @@ export interface FamiliaPortalRequestContext {
   jti: string;
   nomeFamilia: string;
   expiraEm: Date;
+  /** Usuário do CRM que abriu o portal no lugar da família, só para ver. */
+  visualizadoPor?: string;
 }
 
 /**
@@ -39,6 +41,11 @@ export class FamiliaAuthGuard implements CanActivate {
       throw new UnauthorizedException('Token inválido.');
     }
 
+    // Única porta de escrita do modo "só ver": tudo que não é leitura para aqui, menos sair
+    if (payload.visualizadoPor && req.method !== 'GET' && !req.path.endsWith('/logout')) {
+      throw new ForbiddenException('Você está só vendo o portal desta família. Nada é gravado.');
+    }
+
     const session = await this.prisma.preOcupacaoFamiliaSession.findUnique({
       where: { jti: payload.jti },
     });
@@ -66,6 +73,7 @@ export class FamiliaAuthGuard implements CanActivate {
       jti: payload.jti,
       nomeFamilia: familia.lead.nomeCorreto || familia.lead.nome,
       expiraEm: session.liberadoAte,
+      visualizadoPor: payload.visualizadoPor,
     };
     req.familia = context;
     return true;

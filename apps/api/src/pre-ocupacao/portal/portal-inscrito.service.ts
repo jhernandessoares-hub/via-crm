@@ -153,6 +153,7 @@ export class PortalInscritoService {
   ) {
     return this.audit.log({
       tenantId: f.tenantId,
+      userId: f.visualizadoPor,
       action,
       resourceType: 'PreOcupacaoFamilia',
       resourceId: f.familiaId,
