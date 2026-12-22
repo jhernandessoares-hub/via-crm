@@ -85,6 +85,8 @@ export function PortalShell({
         else irParaSaida("login?tempo=1");
       });
   }, [slug, irParaSaida]);
+  // O acesso salvo no navegador só pode ser lido depois de montar
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(entrar, [entrar]);
 
   const encerrar = useCallback(() => {
