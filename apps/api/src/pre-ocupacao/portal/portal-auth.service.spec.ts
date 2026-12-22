@@ -86,6 +86,29 @@ describe('PortalAuthService', () => {
     expect(abre.data.liberadoAte.getTime()).toBeLessThanOrEqual(Date.now() + SESSAO_MS);
   });
 
+  it('código fixo só vale para o CPF de teste no ambiente dev', async () => {
+    const { RAILWAY_ENVIRONMENT_NAME: amb, PORTAL_TESTE_CPF: cpfAntes } = process.env;
+    process.env.PORTAL_TESTE_CPF = '11144477735';
+    const fixo = async (ambiente: string, cpfDoLead: string) => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = ambiente;
+      const { svc, prisma, sessao, enviar } = montar();
+      prisma.lead = { findFirst: jest.fn().mockResolvedValue({ cpf: cpfDoLead }) };
+      const { pedidoId } = await svc.pedirRenovacao(ctx);
+      const usouFixo = sessao.create.mock.calls[0][0].data.codigoHash === hashConviteToken(`${pedidoId}:000000`);
+      return [usouFixo, enviar.mock.calls.length];
+    };
+    try {
+      expect(await fixo('dev', '111.444.777-35')).toEqual([true, 0]);
+      expect(await fixo('dev', '52998224725')).toEqual([false, 1]);
+      expect(await fixo('production', '111.444.777-35')).toEqual([false, 1]);
+    } finally {
+      if (amb === undefined) delete process.env.RAILWAY_ENVIRONMENT_NAME;
+      else process.env.RAILWAY_ENVIRONMENT_NAME = amb;
+      if (cpfAntes === undefined) delete process.env.PORTAL_TESTE_CPF;
+      else process.env.PORTAL_TESTE_CPF = cpfAntes;
+    }
+  });
+
   it('na renovação, avisa quando o WhatsApp falha', async () => {
     const { svc, enviar } = montar();
     enviar.mockRejectedValueOnce(new Error('fora'));

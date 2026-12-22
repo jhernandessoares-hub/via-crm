@@ -22,6 +22,14 @@ function maskCpf(cpf: string): string {
   return `***.***.${cpf.slice(6, 9)}-${cpf.slice(9)}`;
 }
 
+const CODIGO_DE_TESTE = '000000';
+
+/** CPF que entra com código fixo, sem WhatsApp. Só no ambiente dev do Railway, nunca em produção. */
+function cpfDeTeste(): string | null {
+  if (process.env.RAILWAY_ENVIRONMENT_NAME !== 'dev') return null;
+  return digitos(process.env.PORTAL_TESTE_CPF) || null;
+}
+
 type Destino = { familiaId: string; tenantId: string; leadId: string };
 
 /**
@@ -192,10 +200,11 @@ export class PortalAuthService {
     ) {
       return { pedidoId: ultimo.jti };
     }
-    if (recentes.length >= CODIGO_MAX_ENVIOS_DIA) return { motivo: 'LIMITE' };
+    const teste = await this.ehFamiliaDeTeste(d);
+    if (!teste && recentes.length >= CODIGO_MAX_ENVIOS_DIA) return { motivo: 'LIMITE' };
 
     const pedidoId = randomUUID();
-    const codigo = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const codigo = teste ? CODIGO_DE_TESTE : String(randomInt(0, 1_000_000)).padStart(6, '0');
     const expira = new Date(agora.getTime() + CODIGO_VALIDADE_MS);
     await this.prisma.preOcupacaoFamiliaSession.create({
       data: {
@@ -208,7 +217,15 @@ export class PortalAuthService {
         codigoEnvios: 1,
       },
     });
-    return { pedidoId, codigo };
+    // Sem `codigo` no retorno, nada é enviado
+    return teste ? { pedidoId } : { pedidoId, codigo };
+  }
+
+  private async ehFamiliaDeTeste(d: Destino): Promise<boolean> {
+    const cpf = cpfDeTeste();
+    if (!cpf) return false;
+    const lead = await this.prisma.lead.findFirst({ where: { id: d.leadId, tenantId: d.tenantId }, select: { cpf: true } });
+    return digitos(lead?.cpf) === cpf;
   }
 
   private async enviar(d: Destino, pedidoId: string, codigo: string, ipAddress?: string) {
