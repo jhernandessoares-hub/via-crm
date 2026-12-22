@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { DOCUMENTOS_DO_PORTAL, PortalInscritoService } from './portal-inscrito.service';
+import { PortalInscritoService } from './portal-inscrito.service';
 
 jest.mock('../../lead-documents/lead-documents.service', () => ({ LeadDocumentsService: class {} }));
 
@@ -37,16 +37,19 @@ describe('PortalInscritoService', () => {
     expect(r.participantes[0].cpf).toBe('52998224725');
   });
 
-  it('só entrega documento do próprio lead, e das evidências só o contrato', async () => {
+  it('só entrega documento do próprio lead e da lista do portal, nunca documento pessoal', async () => {
     const { svc, prisma, documentos } = montar();
     prisma.leadDocument.findFirst.mockResolvedValue(null);
     await expect(svc.abrirDocumento(f, 'rg-ou-de-outro')).rejects.toThrow(NotFoundException);
-    expect(prisma.leadDocument.findFirst.mock.calls[0][0].where).toMatchObject({
+    const { where } = prisma.leadDocument.findFirst.mock.calls[0][0];
+    expect(where).toMatchObject({
       id: 'rg-ou-de-outro',
       leadId: 'l1',
       tenantId: 't1',
-      OR: [{ tipo: { not: 'EVIDENCIA_TRANSICAO' } }, { nome: { in: DOCUMENTOS_DO_PORTAL } }],
+      tipo: 'EVIDENCIA_TRANSICAO',
     });
+    expect(where.OR).toContainEqual({ nome: 'Termo de vistoria' });
+    expect(where.OR).toContainEqual({ nome: { startsWith: 'Contrato de financiamento registrado — ' } });
     expect(documentos.viewDocument).not.toHaveBeenCalled();
   });
 });

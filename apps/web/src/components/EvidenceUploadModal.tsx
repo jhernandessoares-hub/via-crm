@@ -3,15 +3,24 @@
 import { useRef, useState } from "react";
 
 // Tipos de documento de evidência (aparecem no cartão "Evidências de Status" do lead).
-const DOC_TIPOS = [
+// Estes a família vê no Portal: manter iguais aos de documentos-portal.ts, na API.
+const DOCS_DO_PORTAL = [
   "Contrato de financiamento registrado",
   "Contrato de financiamento assinado",
+  "Manual do proprietário",
+  "Convenção do condomínio",
+  "Regimento interno",
+  "Ata de assembleia",
+  "Termo de vistoria",
+  "Termo de entrega das chaves",
+];
+const DOCS_INTERNOS = [
   "Matrícula / certidão do imóvel",
   "E-mail",
   "Print / captura de tela",
   "Comprovante",
   "Outro",
-] as const;
+];
 
 // Sugestão automática conforme o status de destino.
 function defaultDocTipo(stageName: string): string {
@@ -24,6 +33,8 @@ function defaultDocTipo(stageName: string): string {
 interface EvidenceUploadModalProps {
   isOpen: boolean;
   stageName: string;
+  avulso?: boolean; // só anexar, sem mudar o status do lead
+  mostraPortal?: boolean; // tenant com Portal da Família: separa o que a família vê
   isOwner?: boolean;
   needsDocument?: boolean; // status exige evidência (documento)
   needsReason?: boolean;   // status exige justificativa em texto
@@ -34,6 +45,8 @@ interface EvidenceUploadModalProps {
 export function EvidenceUploadModal({
   isOpen,
   stageName,
+  avulso = false,
+  mostraPortal = false,
   isOwner = false,
   needsDocument = true,
   needsReason = false,
@@ -52,15 +65,16 @@ export function EvidenceUploadModal({
   // Regras: documento é obrigatório só para não-OWNER quando o status exige evidência.
   // Justificativa é obrigatória (de todos) quando o status exige motivo.
   // OWNER em status só-evidência (sem motivo): precisa de documento OU justificativa.
-  const fileRequired = needsDocument && !isOwner;
+  const fileRequired = avulso || (needsDocument && !isOwner);
   const motivoRequired = needsReason;
-  const ownerNeedsOne = needsDocument && !needsReason && isOwner;
+  const ownerNeedsOne = !avulso && needsDocument && !needsReason && isOwner;
   // Campo de justificativa aparece quando exigido, ou para o OWNER poder substituir o documento.
-  const showMotivo = needsReason || (needsDocument && isOwner);
+  const showMotivo = !avulso && (needsReason || (needsDocument && isOwner));
   const showFile = needsDocument;
 
   const tipoEfetivo = docTipo || defaultDocTipo(stageName);
-  const descObrigatoria = tipoEfetivo === "Outro";
+  const descObrigatoria = !avulso && tipoEfetivo === "Outro";
+  const opcoes = (lista: string[]) => lista.map((t) => <option key={t} value={t}>{t}</option>);
   // Nome final do documento: "Tipo — descrição" (descrição é opcional, salvo em "Outro").
   const docLabel = file
     ? [tipoEfetivo === "Outro" ? "" : tipoEfetivo, docDesc.trim()].filter(Boolean).join(" — ") || undefined
@@ -82,6 +96,7 @@ export function EvidenceUploadModal({
   }
 
   const canSubmit =
+    (!avulso || !!tipoEfetivo) &&
     (!motivoRequired || motivo.trim().length > 0) &&
     (!fileRequired || !!file) &&
     (!ownerNeedsOne || !!file || motivo.trim().length > 0) &&
@@ -98,7 +113,7 @@ export function EvidenceUploadModal({
       await onConfirm({ file: file ?? undefined, motivo: motivo.trim() || undefined, docLabel });
       reset();
     } catch (e: any) {
-      setError(e?.message || "Erro ao registrar a movimentação.");
+      setError(e?.message || (avulso ? "Erro ao anexar o documento." : "Erro ao registrar a movimentação."));
     } finally {
       setLoading(false);
     }
@@ -106,7 +121,7 @@ export function EvidenceUploadModal({
 
   if (!isOpen) return null;
 
-  const title = needsReason ? "Justificativa do status" : "Evidência obrigatória";
+  const title = avulso ? "Anexar documento" : needsReason ? "Justificativa do status" : "Evidência obrigatória";
 
   return (
     <div
@@ -116,6 +131,11 @@ export function EvidenceUploadModal({
       <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-neutral-900">
         <div className="mb-4">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+          {avulso ? (
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              O documento fica guardado no lead e o status não muda. A família verá este documento no portal.
+            </p>
+          ) : (
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Para mover para{" "}
             <span className="font-medium text-slate-700 dark:text-slate-200">{stageName}</span>
@@ -127,6 +147,7 @@ export function EvidenceUploadModal({
               ? " anexe um documento ou informe uma justificativa."
               : " é necessário anexar uma evidência (print, documento ou e-mail)."}
           </p>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -199,7 +220,16 @@ export function EvidenceUploadModal({
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-blue-400 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-slate-200"
                 >
                   <option value="">Selecione…</option>
-                  {DOC_TIPOS.map((t) => <option key={t} value={t}>{t}</option>)}
+                  {avulso ? (
+                    opcoes(DOCS_DO_PORTAL)
+                  ) : mostraPortal ? (
+                    <>
+                      <optgroup label="A família vê no portal">{opcoes(DOCS_DO_PORTAL)}</optgroup>
+                      <optgroup label="Só a equipe vê">{opcoes(DOCS_INTERNOS)}</optgroup>
+                    </>
+                  ) : (
+                    opcoes([...DOCS_DO_PORTAL.slice(0, 2), ...DOCS_INTERNOS])
+                  )}
                 </select>
               </div>
               <div>
@@ -234,7 +264,7 @@ export function EvidenceUploadModal({
               disabled={loading || !canSubmit}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading ? "Enviando..." : "Confirmar transição"}
+              {loading ? "Enviando..." : avulso ? "Anexar" : "Confirmar transição"}
             </button>
           </div>
         </div>

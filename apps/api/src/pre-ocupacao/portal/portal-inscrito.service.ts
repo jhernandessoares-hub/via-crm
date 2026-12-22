@@ -1,15 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { filtroDocumentosDoPortal } from '../../lead-documents/documentos-portal';
 import { LeadDocumentsService } from '../../lead-documents/lead-documents.service';
 import { PRE_OCUPACAO_CATEGORIA_LABEL, situacaoPresenca } from '../pre-ocupacao-status.util';
 import type { FamiliaPortalRequestContext } from './familia-auth.guard';
-
-/**
- * Nomes gravados pela equipe ao subir o contrato (ver EvidenceUploadModal no web).
- * Das evidências de etapa, só o contrato vai ao portal: as demais são registro interno.
- */
-export const DOCUMENTOS_DO_PORTAL = ['Contrato de financiamento registrado', 'Contrato de financiamento assinado'];
 
 /**
  * Reuniões, cadastro e documentos da família no portal. Toda sessão já nasceu de um
@@ -117,8 +112,8 @@ export class PortalInscritoService {
   async meusDocumentos(f: FamiliaPortalRequestContext) {
     const documentos = await this.prisma.leadDocument.findMany({
       where: this.filtroDocumentos(f),
-      select: { id: true, nome: true, tipo: true, participanteNome: true, criadoEm: true },
-      orderBy: [{ tipo: 'asc' }, { criadoEm: 'desc' }],
+      select: { id: true, nome: true, criadoEm: true },
+      orderBy: [{ nome: 'asc' }, { criadoEm: 'desc' }],
     });
     return { documentos };
   }
@@ -138,7 +133,7 @@ export class PortalInscritoService {
     return {
       leadId: f.leadId,
       tenantId: f.tenantId,
-      OR: [{ tipo: { not: 'EVIDENCIA_TRANSICAO' } }, { nome: { in: DOCUMENTOS_DO_PORTAL } }],
+      ...filtroDocumentosDoPortal(),
       naoAplicavel: false,
       status: 'ENVIADO',
       publicId: { not: null },

@@ -55,6 +55,7 @@ import { QueueService } from '../queue/queue.service';
 import { WhatsappUnofficialService } from '../whatsapp-unofficial/whatsapp-unofficial.service';
 import { MessagingService } from '../messaging/messaging.service';
 import { LeadDocumentsService } from '../lead-documents/lead-documents.service';
+import { filtroDocumentosDoPortal } from '../lead-documents/documentos-portal';
 import { AiService } from '../ai/ai.service';
 import { getNextLeadNumber } from './lead-numbering.helper';
 import { startProactiveOutreach } from './proactive-outreach.helper';
@@ -3375,11 +3376,24 @@ async listStatusEvidences(user: any, leadId: string) {
     },
   });
 
-  if (logs.length === 0) return [];
-
-  // Resolve documentos e nomes de quem moveu, em lote
   const docIds = logs.map((l) => l.evidenceDocumentId).filter((d): d is string => !!d);
-  const userIds = logs.map((l) => l.changedBy).filter((u): u is string => !!u);
+
+  // Documentos anexados sem mudar o status (manual, ata, vistoria...): não têm movimentação
+  const avulsos = await this.prisma.leadDocument.findMany({
+    where: {
+      leadId,
+      tenantId: user.tenantId,
+      id: { notIn: docIds },
+      status: 'ENVIADO',
+      ...filtroDocumentosDoPortal(),
+    },
+    select: { id: true, nome: true, filename: true, mimeType: true, requestedBy: true, criadoEm: true },
+  });
+
+  if (logs.length === 0 && avulsos.length === 0) return [];
+
+  // Resolve documentos e nomes de quem moveu ou anexou, em lote
+  const userIds = [...logs.map((l) => l.changedBy), ...avulsos.map((d) => d.requestedBy)].filter((u): u is string => !!u);
 
   const [docs, users] = await Promise.all([
     docIds.length
@@ -3399,15 +3413,25 @@ async listStatusEvidences(user: any, leadId: string) {
   const docMap = new Map(docs.map((d) => [d.id, d] as const));
   const userMap = new Map(users.map((u) => [u.id, u.apelido || u.nome] as const));
 
-  return logs.map((l) => ({
+  const dosStatus = logs.map((l) => ({
     id: l.id,
     fromStage: l.fromStage,
-    toStage: l.toStage,
+    toStage: l.toStage as string | null,
     motivo: l.motivo,
     changedByName: l.changedBy ? userMap.get(l.changedBy) ?? null : null,
     createdAt: l.createdAt,
     document: l.evidenceDocumentId ? docMap.get(l.evidenceDocumentId) ?? null : null,
   }));
+  const semStatus = avulsos.map(({ requestedBy, criadoEm, ...document }) => ({
+    id: document.id,
+    fromStage: null,
+    toStage: null,
+    motivo: null,
+    changedByName: requestedBy ? userMap.get(requestedBy) ?? null : null,
+    createdAt: criadoEm,
+    document,
+  }));
+  return [...dosStatus, ...semStatus].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 /**

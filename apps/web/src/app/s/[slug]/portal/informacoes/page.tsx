@@ -10,21 +10,9 @@ import {
   portalMeusDocumentos,
   portalMinhasInformacoes,
 } from "@/lib/portal-familia.service";
-import { Aviso, PortalShell, cartao } from "../_components/PortalShell";
+import { Aviso, PortalShell, cartao, dataBr } from "../_components/PortalShell";
 
 const VINCULO: Record<string, string> = { CONJUGE: "Cônjuge", SOCIO: "Sócio(a)", FIADOR: "Fiador(a)" };
-
-const TIPO_DOCUMENTO: Record<string, string> = {
-  EVIDENCIA_TRANSICAO: "Contrato",
-  RG_CNH: "Documento de identidade (RG ou CNH)",
-  CPF: "CPF",
-  CERT_ESTADO_CIVIL: "Certidão de estado civil",
-  COMP_RENDA: "Comprovante de renda",
-  COMP_RESIDENCIA: "Comprovante de residência",
-  CONTRATO_TRABALHO: "Carteira ou contrato de trabalho",
-  DECL_IR: "Declaração de imposto de renda",
-  OUTRO: "Outros documentos",
-};
 
 function cpfBr(v: string | null) {
   if (!v) return "Não informado";
@@ -83,7 +71,6 @@ export default function PortalDocumentosInformacoesPage() {
     }
   }
 
-  const titulo = (tipo: string) => TIPO_DOCUMENTO[tipo] ?? "Outros documentos";
 
   return (
     <PortalShell slug={slug} titulo="Meus documentos e informações">
@@ -157,11 +144,8 @@ export default function PortalDocumentosInformacoesPage() {
                 <div key={d.id} className={`${cartao} flex items-center gap-4`}>
                   <FileText className="h-8 w-8 shrink-0 text-[var(--p-destaque-forte)]" aria-hidden />
                   <div className="min-w-0 flex-1">
-                    <p className="text-lg font-semibold leading-snug text-[var(--p-texto)]">{titulo(d.tipo)}</p>
-                    <p className="truncate text-base text-[var(--p-suave)]">
-                      {d.participanteNome ? `${d.participanteNome} · ` : ""}
-                      {d.nome}
-                    </p>
+                    <p className="text-lg font-semibold leading-snug text-[var(--p-texto)]">{d.nome.split(" — ")[0]}</p>
+                    <p className="text-base text-[var(--p-suave)]">{d.nome.split(" — ").slice(1).join(" — ") || dataBr(d.criadoEm)}</p>
                   </div>
                   <button
                     onClick={() => abrir(d.id)}

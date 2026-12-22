@@ -221,7 +221,7 @@ export type PortalInformacoes = {
 };
 
 export type PortalDocumentos = {
-  documentos: { id: string; nome: string; tipo: string; participanteNome: string | null; criadoEm: string }[];
+  documentos: { id: string; nome: string; criadoEm: string }[];
 };
 
 export async function portalListarMinicursos(slug: string): Promise<PortalMinicursoResumo[]> {
