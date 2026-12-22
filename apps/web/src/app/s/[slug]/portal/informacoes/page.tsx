@@ -14,6 +14,13 @@ import { Aviso, PortalShell, cartao, dataBr } from "../_components/PortalShell";
 
 const VINCULO: Record<string, string> = { CONJUGE: "Cônjuge", SOCIO: "Sócio(a)", FIADOR: "Fiador(a)" };
 
+/** Gravado como "Tipo — descrição"; em "Outros", a descrição é o próprio nome do documento. */
+function nomeDocumento(nome: string) {
+  const [tipo, ...resto] = nome.split(" — ");
+  const descricao = resto.join(" — ");
+  return tipo === "Outros" && descricao ? { titulo: descricao, descricao: "" } : { titulo: tipo, descricao };
+}
+
 function cpfBr(v: string | null) {
   if (!v) return "Não informado";
   const d = v.replace(/\D/g, "");
@@ -144,8 +151,8 @@ export default function PortalDocumentosInformacoesPage() {
                 <div key={d.id} className={`${cartao} flex items-center gap-4`}>
                   <FileText className="h-8 w-8 shrink-0 text-[var(--p-destaque-forte)]" aria-hidden />
                   <div className="min-w-0 flex-1">
-                    <p className="text-lg font-semibold leading-snug text-[var(--p-texto)]">{d.nome.split(" — ")[0]}</p>
-                    <p className="text-base text-[var(--p-suave)]">{d.nome.split(" — ").slice(1).join(" — ") || dataBr(d.criadoEm)}</p>
+                    <p className="text-lg font-semibold leading-snug text-[var(--p-texto)]">{nomeDocumento(d.nome).titulo}</p>
+                    <p className="text-base text-[var(--p-suave)]">{nomeDocumento(d.nome).descricao || dataBr(d.criadoEm)}</p>
                   </div>
                   <button
                     onClick={() => abrir(d.id)}

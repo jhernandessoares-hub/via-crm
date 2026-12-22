@@ -49,6 +49,7 @@ describe('PortalInscritoService', () => {
       tipo: 'EVIDENCIA_TRANSICAO',
     });
     expect(where.OR).toContainEqual({ nome: 'Termo de vistoria' });
+    expect(where.OR).toContainEqual({ nome: { startsWith: 'Outros — ' } });
     expect(where.OR).toContainEqual({ nome: { startsWith: 'Contrato de financiamento registrado — ' } });
     expect(documentos.viewDocument).not.toHaveBeenCalled();
   });

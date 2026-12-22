@@ -13,6 +13,7 @@ const DOCS_DO_PORTAL = [
   "Ata de assembleia",
   "Termo de vistoria",
   "Termo de entrega das chaves",
+  "Outros",
 ];
 const DOCS_INTERNOS = [
   "Matrícula / certidão do imóvel",
@@ -73,8 +74,9 @@ export function EvidenceUploadModal({
   const showFile = needsDocument;
 
   const tipoEfetivo = docTipo || defaultDocTipo(stageName);
-  const descObrigatoria = !avulso && tipoEfetivo === "Outro";
-  const opcoes = (lista: string[]) => lista.map((t) => <option key={t} value={t}>{t}</option>);
+  const outrosDoPortal = tipoEfetivo === "Outros";
+  const descObrigatoria = outrosDoPortal || tipoEfetivo === "Outro";
+  const opcoes = (lista: string[]) => lista.map((t) => <option key={t} value={t}>{t === "Outros" ? "Outros (descrever nome)" : t}</option>);
   // Nome final do documento: "Tipo — descrição" (descrição é opcional, salvo em "Outro").
   const docLabel = file
     ? [tipoEfetivo === "Outro" ? "" : tipoEfetivo, docDesc.trim()].filter(Boolean).join(" — ") || undefined
@@ -234,13 +236,13 @@ export function EvidenceUploadModal({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Descrição{descObrigatoria ? "" : " (opcional)"}
+                  {outrosDoPortal ? "Nome do documento" : `Descrição${descObrigatoria ? "" : " (opcional)"}`}
                 </label>
                 <input
                   type="text"
                   value={docDesc}
                   onChange={(e) => { setDocDesc(e.target.value); setError(null); }}
-                  placeholder={descObrigatoria ? "Digite o que é o documento" : "Ex.: registrado em cartório em 12/11"}
+                  placeholder={outrosDoPortal ? "Ex.: Carta de boas-vindas (a família vê este nome)" : descObrigatoria ? "Digite o que é o documento" : "Ex.: registrado em cartório em 12/11"}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-slate-200"
                 />
               </div>

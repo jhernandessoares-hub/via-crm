@@ -12,6 +12,7 @@ export const DOCUMENTOS_DO_PORTAL = [
   'Ata de assembleia',
   'Termo de vistoria',
   'Termo de entrega das chaves',
+  'Outros', // gravado como "Outros — nome escrito pela equipe"
 ];
 
 /** O nome é gravado puro ou como "Tipo — descrição". */
