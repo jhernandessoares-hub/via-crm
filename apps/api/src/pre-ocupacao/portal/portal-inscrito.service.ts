@@ -112,20 +112,26 @@ export class PortalInscritoService {
   async meusDocumentos(f: FamiliaPortalRequestContext) {
     const documentos = await this.prisma.leadDocument.findMany({
       where: this.filtroDocumentos(f),
-      select: { id: true, nome: true, criadoEm: true },
+      select: { id: true, nome: true, filename: true, criadoEm: true },
       orderBy: [{ nome: 'asc' }, { criadoEm: 'desc' }],
     });
-    return { documentos };
+    return {
+      documentos: documentos.map(({ filename, ...d }) => ({
+        ...d,
+        extensao: filename?.match(/\.([a-z0-9]{1,5})$/i)?.[1].toLowerCase() ?? null,
+      })),
+    };
   }
 
-  async abrirDocumento(f: FamiliaPortalRequestContext, id: string, ipAddress?: string) {
+  async abrirDocumento(f: FamiliaPortalRequestContext, id: string, ipAddress?: string, baixar = false) {
     const doc = await this.prisma.leadDocument.findFirst({
       where: { ...this.filtroDocumentos(f), id },
       select: { id: true },
     });
     if (!doc) throw new NotFoundException('Documento não encontrado.');
     const arquivo = await this.documentos.viewDocument(f.tenantId, f.leadId, doc.id);
-    await this.registrar(f, 'PORTAL_FAMILIA_DOCUMENTO_ABERTO', { documentoId: doc.id }, ipAddress);
+    const acao = baixar ? 'PORTAL_FAMILIA_DOCUMENTO_BAIXADO' : 'PORTAL_FAMILIA_DOCUMENTO_ABERTO';
+    await this.registrar(f, acao, { documentoId: doc.id }, ipAddress);
     return arquivo;
   }
 

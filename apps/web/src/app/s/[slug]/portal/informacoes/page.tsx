@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Building2, FileText } from "lucide-react";
+import { Building2, Download, FileText } from "lucide-react";
 import {
   PortalDocumentos,
   PortalInformacoes,
   portalAbrirArquivo,
+  portalBaixarArquivo,
   portalMeusDocumentos,
   portalMinhasInformacoes,
 } from "@/lib/portal-familia.service";
@@ -54,7 +55,7 @@ export default function PortalDocumentosInformacoesPage() {
   const [info, setInfo] = useState<PortalInformacoes | null>(null);
   const [docs, setDocs] = useState<PortalDocumentos | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [abrindo, setAbrindo] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null); // "abrir:id" ou "baixar:id"
 
   const carregar = useCallback(() => {
     portalMinhasInformacoes(slug)
@@ -66,18 +67,20 @@ export default function PortalDocumentosInformacoesPage() {
   }, [slug]);
   useEffect(carregar, [carregar]);
 
-  async function abrir(id: string) {
-    setAbrindo(id);
+  async function pegar(acao: "abrir" | "baixar", d: PortalDocumentos["documentos"][number]) {
+    setOcupado(`${acao}:${d.id}`);
     setErro(null);
+    const arquivo = `/pre-ocupacao-portal/documentos/${d.id}/arquivo`;
+    const { titulo, descricao } = nomeDocumento(d.nome);
     try {
-      await portalAbrirArquivo(slug, `/pre-ocupacao-portal/documentos/${id}/arquivo`);
+      if (acao === "abrir") await portalAbrirArquivo(slug, arquivo);
+      else await portalBaixarArquivo(slug, `${arquivo}?baixar=1`, [titulo, descricao].filter(Boolean).join(" - ") + (d.extensao ? `.${d.extensao}` : ""));
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível abrir o documento.");
+      setErro(e instanceof Error ? e.message : `Não foi possível ${acao} o documento.`);
     } finally {
-      setAbrindo(null);
+      setOcupado(null);
     }
   }
-
 
   return (
     <PortalShell slug={slug} titulo="Meus documentos e informações">
@@ -148,22 +151,37 @@ export default function PortalDocumentosInformacoesPage() {
             {docs?.documentos.length === 0 && <div className={`${cartao} text-lg text-[var(--p-texto)]`}>Nenhum documento.</div>}
             <div className="grid gap-4 md:grid-cols-2">
               {docs?.documentos.map((d) => (
-                <div key={d.id} className={`${cartao} flex items-center gap-4`}>
-                  <FileText className="h-8 w-8 shrink-0 text-[var(--p-destaque-forte)]" aria-hidden />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-lg font-semibold leading-snug text-[var(--p-texto)]">{nomeDocumento(d.nome).titulo}</p>
-                    <p className="text-base text-[var(--p-suave)]">{nomeDocumento(d.nome).descricao || dataBr(d.criadoEm)}</p>
+                <div key={d.id} className={`${cartao} flex flex-col justify-between gap-4`}>
+                  <div className="flex items-center gap-4">
+                    <FileText className="h-8 w-8 shrink-0 text-[var(--p-destaque-forte)]" aria-hidden />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-lg font-semibold leading-snug text-[var(--p-texto)]">{nomeDocumento(d.nome).titulo}</p>
+                      <p className="text-base text-[var(--p-suave)]">{nomeDocumento(d.nome).descricao || dataBr(d.criadoEm)}</p>
+                    </div>
                   </div>
-                  <button
-                    onClick={() => abrir(d.id)}
-                    disabled={abrindo !== null}
-                    className="shrink-0 rounded-full bg-[var(--p-destaque)] px-5 py-2.5 text-base font-semibold text-[var(--p-destaque-texto)] hover:opacity-90 disabled:opacity-50"
-                  >
-                    {abrindo === d.id ? "Abrindo..." : "Abrir"}
-                  </button>
+                  <div className="flex gap-3">
+                    <button
+                      onClick={() => pegar("abrir", d)}
+                      disabled={ocupado !== null}
+                      className="flex-1 rounded-full border-2 border-transparent bg-[var(--p-destaque)] px-4 py-2.5 text-base font-semibold text-[var(--p-destaque-texto)] hover:opacity-90 disabled:opacity-50"
+                    >
+                      {ocupado === `abrir:${d.id}` ? "Abrindo..." : "Abrir"}
+                    </button>
+                    <button
+                      onClick={() => pegar("baixar", d)}
+                      disabled={ocupado !== null}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-full border-2 border-[var(--p-destaque-forte)] px-4 py-2.5 text-base font-semibold text-[var(--p-destaque-forte)] hover:bg-[var(--p-realce)] disabled:opacity-50"
+                    >
+                      <Download className="h-5 w-5 shrink-0" aria-hidden />
+                      {ocupado === `baixar:${d.id}` ? "Baixando..." : "Baixar"}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
+            {!!docs?.documentos.length && (
+              <p className="text-base text-[var(--p-suave)]">Se o celular não for seu, prefira Abrir: o arquivo baixado fica guardado no aparelho.</p>
+            )}
           </section>
 
           <p className="text-lg text-[var(--p-texto)]">

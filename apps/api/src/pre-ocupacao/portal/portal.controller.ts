@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Request, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Request, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { FamiliaAuthGuard } from './familia-auth.guard';
@@ -100,8 +100,8 @@ export class PortalController {
 
   @UseGuards(FamiliaAuthGuard)
   @Get('documentos/:id/arquivo')
-  async abrirDocumento(@Request() req: any, @Param('id') id: string) {
-    const f = await this.inscrito.abrirDocumento(req.familia, id, req.ip);
+  async abrirDocumento(@Request() req: any, @Param('id') id: string, @Query('baixar') baixar?: string) {
+    const f = await this.inscrito.abrirDocumento(req.familia, id, req.ip, baixar === '1');
     return new StreamableFile(f.stream, { type: f.mimeType });
   }
 

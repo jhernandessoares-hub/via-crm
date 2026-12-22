@@ -221,7 +221,7 @@ export type PortalInformacoes = {
 };
 
 export type PortalDocumentos = {
-  documentos: { id: string; nome: string; criadoEm: string }[];
+  documentos: { id: string; nome: string; extensao: string | null; criadoEm: string }[];
 };
 
 export async function portalListarMinicursos(slug: string): Promise<PortalMinicursoResumo[]> {
@@ -251,6 +251,27 @@ export async function portalMeusDocumentos(slug: string): Promise<PortalDocument
   return portalFetch(slug, `/pre-ocupacao-portal/documentos`);
 }
 
+async function buscarArquivo(slug: string, path: string): Promise<Blob> {
+  const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${getPortalToken(slug)}` } });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message ?? "Não foi possível abrir o arquivo.");
+  }
+  return res.blob();
+}
+
+/** Salva o arquivo protegido no aparelho, com um nome que a família reconhece. */
+export async function portalBaixarArquivo(slug: string, path: string, nome: string) {
+  const url = URL.createObjectURL(await buscarArquivo(slug, path));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nome.replace(/[\\/:*?"<>|]/g, "-");
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /**
  * Abre um PDF protegido em outra aba. A aba nasce já no clique porque, depois do
  * download, o navegador do celular bloquearia a janela.
@@ -258,12 +279,7 @@ export async function portalMeusDocumentos(slug: string): Promise<PortalDocument
 export async function portalAbrirArquivo(slug: string, path: string) {
   const janela = window.open("", "_blank");
   try {
-    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${getPortalToken(slug)}` } });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message ?? "Não foi possível abrir o arquivo.");
-    }
-    const url = URL.createObjectURL(await res.blob());
+    const url = URL.createObjectURL(await buscarArquivo(slug, path));
     if (janela) janela.location.href = url;
     else window.location.href = url;
   } catch (e) {

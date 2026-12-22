@@ -25,8 +25,9 @@ function montar() {
     leadDocument: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn() },
   };
   const documentos = { viewDocument: jest.fn().mockResolvedValue('arquivo') };
-  const svc = new PortalInscritoService(prisma, { log: jest.fn() } as any, documentos as any);
-  return { svc, prisma, documentos };
+  const audit = { log: jest.fn() };
+  const svc = new PortalInscritoService(prisma, audit as any, documentos as any);
+  return { svc, prisma, documentos, audit };
 }
 
 describe('PortalInscritoService', () => {
@@ -52,6 +53,19 @@ describe('PortalInscritoService', () => {
     expect(where.OR).toContainEqual({ nome: { startsWith: 'Outros — ' } });
     expect(where.OR).toContainEqual({ nome: { startsWith: 'Contrato de financiamento registrado — ' } });
     expect(documentos.viewDocument).not.toHaveBeenCalled();
+  });
+
+  it('registra baixar separado de abrir, e informa a extensão do arquivo', async () => {
+    const { svc, prisma, audit } = montar();
+    prisma.leadDocument.findFirst.mockResolvedValue({ id: 'd1' });
+    await svc.abrirDocumento(f, 'd1');
+    await svc.abrirDocumento(f, 'd1', undefined, true);
+    expect(audit.log.mock.calls.map(([l]) => l.action)).toEqual([
+      'PORTAL_FAMILIA_DOCUMENTO_ABERTO',
+      'PORTAL_FAMILIA_DOCUMENTO_BAIXADO',
+    ]);
+    prisma.leadDocument.findMany.mockResolvedValue([{ id: 'd1', nome: 'Termo de vistoria', filename: 'scan 01.PDF' }]);
+    expect((await svc.meusDocumentos(f)).documentos).toEqual([{ id: 'd1', nome: 'Termo de vistoria', extensao: 'pdf' }]);
   });
 });
 
