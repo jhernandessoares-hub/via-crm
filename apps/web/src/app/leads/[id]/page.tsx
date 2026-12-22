@@ -255,6 +255,7 @@ const SP9_PRE_OCUPACAO_STAGE_KEYS = new Set([
   "SP9_REGISTRADO",
   // Pipeline padrão (tenants de teste)
   "ASSINATURA_CONTRATO",
+  "CONTRATO_ASSINADO",
   "BANCO",
   "REGISTRO",
   "ENTREGA_CONTRATO_REGISTRADO",
