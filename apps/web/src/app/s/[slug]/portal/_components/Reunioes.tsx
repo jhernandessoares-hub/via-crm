@@ -31,9 +31,11 @@ export function ListaReunioes({ slug, reunioes }: { slug: string; reunioes: Port
           <div className="min-w-0 flex-1 space-y-2">
             <DadosReuniao r={r} />
           </div>
-          <div className="lg:w-72 lg:shrink-0">
-            <AcaoReuniao slug={slug} r={r} />
-          </div>
+          {(r.situacao === "FALTOU" || r.minicurso) && (
+            <div className="lg:w-72 lg:shrink-0">
+              <AcaoReuniao slug={slug} r={r} />
+            </div>
+          )}
         </li>
       ))}
     </ul>

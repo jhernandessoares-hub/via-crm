@@ -38,7 +38,7 @@ export default function PortalPresencasPage() {
                 ["Faltas para repor", conta("FALTOU"), "text-amber-800"],
               ] as const
             ).map(([rotulo, n, cor]) => (
-              <div key={rotulo} className={`${cartao} text-center`}>
+              <div key={rotulo} className="rounded-2xl border border-[var(--p-borda)] bg-[var(--p-cartao)] px-1 py-4 text-center shadow-sm sm:p-6">
                 <p className={`text-3xl font-bold ${cor}`}>{n}</p>
                 <p className="mt-1 text-base font-medium leading-tight text-[var(--p-suave)]">{rotulo}</p>
               </div>
