@@ -6,6 +6,7 @@ import { LeadDocumentsModule } from '../../lead-documents/lead-documents.module'
 import { PortalInscritoService } from './portal-inscrito.service';
 import { FamiliaAuthGuard } from './familia-auth.guard';
 import { PortalAuthService } from './portal-auth.service';
+import { PortalAlertaService } from './portal-alerta.service';
 import { PortalDemandasService } from './portal-demandas.service';
 import { PortalController } from './portal.controller';
 import { PortalVisualizacaoController } from './portal-visualizacao.controller';
@@ -19,6 +20,6 @@ import { AssembleiaPublicoService } from './assembleia-publico.service';
 @Module({
   imports: [PrismaModule, PreOcupacaoModule, LeadDocumentsModule, JwtModule.register({ secret: process.env.JWT_SECRET })],
   controllers: [PortalController, PortalVisualizacaoController, ConviteController, QuestionarioPublicoController, AssembleiaPublicoController],
-  providers: [FamiliaAuthGuard, PortalAuthService, PortalDemandasService, ConviteService, QuestionarioPublicoService, AssembleiaPublicoService, PortalInscritoService],
+  providers: [FamiliaAuthGuard, PortalAuthService, PortalAlertaService, PortalDemandasService, ConviteService, QuestionarioPublicoService, AssembleiaPublicoService, PortalInscritoService],
 })
 export class PreOcupacaoPortalModule {}

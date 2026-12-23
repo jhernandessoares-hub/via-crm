@@ -21,10 +21,28 @@ export class EmailService {
       return;
     }
     try {
-      await this.resend.emails.send({ from: this.from, to, subject, html });
+      // A Resend devolve a recusa em `error`, sem lançar exceção
+      const { error } = await this.resend.emails.send({ from: this.from, to, subject, html });
+      if (error) logger.error(`Email recusado: ${subject} → ${to}`, { error: error.message });
     } catch (err) {
       logger.error(`Falha ao enviar email: ${subject} → ${to}`, { error: (err as any)?.message });
     }
+  }
+
+  /** Aviso do sistema em parágrafos simples. Os textos são nossos, nunca do usuário final. */
+  async sendAviso(to: string, assunto: string, paragrafos: string[]): Promise<void> {
+    await this.send(
+      to,
+      `${assunto} — VIA CRM`,
+      `
+      <div style="font-family:sans-serif;max-width:560px;margin:0 auto">
+        <h2 style="color:#1a1a1a">${assunto}</h2>
+        ${paragrafos.map((p) => `<p>${p}</p>`).join('')}
+        <hr style="border:none;border-top:1px solid #eee;margin:32px 0">
+        <p style="color:#999;font-size:12px">VIA CRM · Todos os direitos reservados</p>
+      </div>
+      `,
+    );
   }
 
   async sendPasswordReset(to: string, resetUrl: string, nome?: string): Promise<void> {

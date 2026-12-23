@@ -110,7 +110,13 @@ async function portalFetch(slug: string, path: string, opts?: RequestInit) {
 
 /** Pede o código de acesso. A resposta é a mesma para qualquer CPF, esteja ou não no cadastro. */
 /** Pedido de código aceito: de quem é o CPF e para qual WhatsApp (mascarado) o código foi. */
-export type PortalPedido = { pedidoId: string; nome: string; telefone: string };
+export type PortalPedido = {
+  pedidoId: string;
+  nome: string;
+  telefone: string;
+  /** O WhatsApp está lento: o código ainda pode chegar. */
+  demorou?: boolean;
+};
 
 export async function portalPedirCodigo(slug: string, cpf: string): Promise<PortalPedido> {
   return portalFetch(slug, `/pre-ocupacao-portal/${slug}/login/codigo`, { method: "POST", body: JSON.stringify({ cpf }) });

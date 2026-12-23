@@ -16,19 +16,27 @@ function montar() {
     create: jest.fn(),
     updateMany: jest.fn(),
     deleteMany: jest.fn(),
+    count: jest.fn().mockResolvedValue(0),
   };
   const prisma: any = {
     tenantSite: { findUnique: jest.fn().mockResolvedValue({ tenantId: 't1' }) },
-    preOcupacaoFamilia: { findMany: jest.fn().mockResolvedValue([familia('f1', '111.444.777-35')]) },
+    preOcupacaoFamilia: {
+      findMany: jest.fn().mockResolvedValue([familia('f1', '111.444.777-35')]),
+      findUnique: jest.fn().mockResolvedValue({ codigosLiberadosEm: null }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    $executeRaw: jest.fn(),
     preOcupacaoFamiliaSession: sessao,
     lead: { findFirst: jest.fn().mockResolvedValue({ telefone: '5511988879000', cpf: null }) },
     auditLog: { count: jest.fn().mockResolvedValue(0) },
   };
+  prisma.$transaction = jest.fn((f: any) => f(prisma));
+  const alerta = { falhou: jest.fn(), enviou: jest.fn().mockResolvedValue(undefined) };
   const jwt = { sign: jest.fn().mockReturnValue('token') };
-  const svc = new PortalAuthService(prisma, jwt as any, { log: jest.fn() } as any, {} as any);
+  const svc = new PortalAuthService(prisma, jwt as any, { log: jest.fn() } as any, {} as any, alerta as any);
   const enviar = jest.fn();
   (svc as any).getLeadsService = async () => ({ sendWhatsappMessage: enviar });
-  return { svc, prisma, sessao, jwt, enviar };
+  return { svc, prisma, sessao, jwt, enviar, alerta };
 }
 
 describe('PortalAuthService', () => {
@@ -65,6 +73,53 @@ describe('PortalAuthService', () => {
     enviar.mockRejectedValueOnce(new Error('WhatsApp fora'));
     await expect(svc.pedirCodigo('sp9', '11144477735')).rejects.toThrow('Não conseguimos enviar');
     expect(sessao.deleteMany).toHaveBeenCalled();
+  });
+
+  it('CPF com dígito errado é avisado como digitação e não conta para o bloqueio da rede', async () => {
+    const { svc } = montar();
+    await expect(svc.pedirCodigo('sp9', '52998224726', '1.2.3.4')).rejects.toThrow('não existe');
+    expect((svc as any).audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ motivo: 'CPF_INVALIDO' }) }),
+    );
+  });
+
+  it('trava antes de contar, e recusa quando o total de todas as famílias no minuto enche', async () => {
+    const { svc, prisma, sessao, enviar } = montar();
+    await svc.pedirCodigo('sp9', '11144477735');
+    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(sessao.findMany.mock.invocationCallOrder[0]);
+    sessao.count.mockResolvedValue(15);
+    await expect(svc.pedirCodigo('sp9', '11144477735')).rejects.toThrow('Muita gente');
+    prisma.$transaction.mockRejectedValueOnce({ code: 'P2028' });
+    await expect(svc.pedirCodigo('sp9', '11144477735')).rejects.toThrow('Muita gente');
+    expect(enviar).toHaveBeenCalledTimes(1);
+  });
+
+  it('depois que a equipe libera, os códigos anteriores deixam de contar', async () => {
+    const { svc, prisma, sessao } = montar();
+    const velho = new Date(Date.now() - 3_600_000);
+    sessao.findMany.mockResolvedValue(Array(12).fill({ jti: 'x', codigoEnviadoEm: velho, codigoHash: null, revokedAt: null }));
+    await expect(svc.pedirCodigo('sp9', '11144477735')).rejects.toThrow('Muitos códigos');
+    await svc.liberarCodigos('t1', 'f1', 'u1');
+    expect(prisma.preOcupacaoFamilia.updateMany.mock.calls[0][0].where).toEqual({ id: 'f1', tenantId: 't1', status: 'ATIVA' });
+    prisma.preOcupacaoFamilia.findUnique.mockResolvedValue({ codigosLiberadosEm: new Date() });
+    await expect(svc.pedirCodigo('sp9', '11144477735')).resolves.toBeDefined();
+    prisma.preOcupacaoFamilia.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(svc.liberarCodigos('outro', 'f1', 'u1')).rejects.toThrow('não encontrada');
+  });
+
+  it('WhatsApp travado: em 20 segundos leva à tela do código sem apagar o pedido, e conta como falha', async () => {
+    jest.useFakeTimers();
+    try {
+      const { svc, sessao, enviar, alerta } = montar();
+      enviar.mockReturnValue(new Promise(() => undefined));
+      const r = svc.pedirCodigo('sp9', '11144477735');
+      await jest.advanceTimersByTimeAsync(20_000);
+      await expect(r).resolves.toMatchObject({ demorou: true });
+      expect(sessao.deleteMany).not.toHaveBeenCalled();
+      expect(alerta.falhou).toHaveBeenCalledWith('t1');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('muitos CPFs fora do cadastro no mesmo endereço param de ser consultados', async () => {
