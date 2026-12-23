@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { SituacaoEnvio, situacaoEnvio } from './questionario-pergunta.util';
 
 /** Rótulos de exibição das categorias de sessão do Trabalho Técnico Social. */
@@ -27,6 +28,19 @@ export function situacaoPresenca(p: { status: string; reposicaoEm?: Date | null 
   if (p.status === 'CONCLUIDA') return 'PRESENTE';
   if (p.status === 'FALTOU') return p.reposicaoEm ? 'REPOSICAO' : 'FALTOU';
   return 'SEM_LANCAMENTO';
+}
+
+/** Dia em que a reposição aconteceu (YYYY-MM-DD, horário de Brasília). Sem dia informado = agora. */
+export function dataReposicao(dia: string | undefined, sessao: Date): Date {
+  if (!dia) return new Date();
+  const data = new Date(`${dia}T12:00:00-03:00`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || Number.isNaN(data.getTime())) {
+    throw new BadRequestException('Data da reposição inválida.');
+  }
+  const diaSP = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  if (dia > diaSP(new Date())) throw new BadRequestException('A data da reposição não pode ser no futuro.');
+  if (dia < diaSP(sessao)) throw new BadRequestException('A reposição não pode ser antes da atividade.');
+  return data;
 }
 
 /** Falta que ainda conta: faltou e não fez a reposição. */

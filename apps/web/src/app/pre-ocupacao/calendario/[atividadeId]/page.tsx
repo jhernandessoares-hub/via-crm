@@ -15,6 +15,7 @@ import { useSP9Guard } from "../../_lib/useSP9Guard";
 import { usePodeLancar } from "../../_lib/usePodeLancar";
 import { ColarLista } from "../../_lib/ColarLista";
 import { FamiliaLista } from "../../_lib/casar-lista";
+import { MinicursoCard } from "./MinicursoCard";
 import { FileUploadButton } from "../../_lib/FileUploadButton";
 import {
   CATEGORIA_LABEL,
@@ -837,6 +838,13 @@ export default function AtividadeDetalhePage() {
                 )}
               </CardBody>
             </Card>
+
+            <MinicursoCard
+              atividadeId={atividadeId}
+              tituloSugerido={data.titulo || CATEGORIA_LABEL[data.categoria] || ""}
+              podeEditar={podeLancar}
+              onMudou={load}
+            />
 
             <Card>
               <CardHeader>

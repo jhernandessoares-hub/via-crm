@@ -10,6 +10,7 @@ import { apiFetch } from "@/lib/api";
 import { formatLeadNumber } from "@/lib/format-lead-number";
 import { maskPhone } from "@/lib/format";
 import { useSP9Guard } from "../../_lib/useSP9Guard";
+import { useIsOwner } from "../../_lib/useIsOwner";
 import {
   ACOMPANHAMENTO_LABEL,
   CATEGORIA_LABEL,
@@ -86,6 +87,7 @@ type Detalhe = {
 
 export default function FamiliaDetalhePage() {
   const guard = useSP9Guard();
+  const isOwner = useIsOwner();
   const router = useRouter();
   const params = useParams();
   const familiaId = params?.familiaId as string;
@@ -96,6 +98,8 @@ export default function FamiliaDetalhePage() {
   const [atendimentos, setAtendimentos] = useState<Atendimento[]>([]);
   const [atendimentoAberto, setAtendimentoAberto] = useState<string | null>(null);
   const [registrarOpen, setRegistrarOpen] = useState(false);
+  const [abrindoPortal, setAbrindoPortal] = useState(false);
+  const [erroPortal, setErroPortal] = useState<string | null>(null);
   const [questionarios, setQuestionarios] = useState<QuestionarioFamilia[]>([]);
 
   useEffect(() => {
@@ -122,6 +126,28 @@ export default function FamiliaDetalhePage() {
       setError(e?.message ?? "Erro ao carregar família");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function verPortal() {
+    // A aba nasce já no clique: depois da resposta da API o navegador a bloquearia
+    const aba = window.open("", "_blank");
+    setAbrindoPortal(true);
+    setErroPortal(null);
+    try {
+      const { slug, token } = await apiFetch(`/pre-ocupacao/familias/${familiaId}/ver-portal`, { method: "POST" });
+      const url = `${window.location.origin}/s/${slug}/portal/ver#acesso=${token}`;
+      if (aba) {
+        aba.opener = null;
+        aba.location.replace(url);
+      } else {
+        setErroPortal("O navegador bloqueou a nova aba. Libere pop-ups para o CRM e tente de novo.");
+      }
+    } catch (e) {
+      aba?.close();
+      setErroPortal(e instanceof Error ? e.message : "Não foi possível abrir o portal.");
+    } finally {
+      setAbrindoPortal(false);
     }
   }
 
@@ -193,7 +219,18 @@ export default function FamiliaDetalhePage() {
                     </ul>
                   </div>
                 )}
-                <div className="mt-4">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {isOwner && data.familia.status === "ATIVA" && (
+                    <button
+                      onClick={verPortal}
+                      disabled={abrindoPortal}
+                      title="Abre em outra aba, só para ver. Nada é gravado."
+                      className="px-4 py-2 rounded-lg text-sm font-medium border disabled:opacity-50"
+                      style={{ borderColor: "var(--via-teal, #1D9E75)", color: "var(--via-teal, #1D9E75)" }}
+                    >
+                      {abrindoPortal ? "Abrindo..." : "Ver portal como esta família"}
+                    </button>
+                  )}
                   <Link
                     href={`/leads/${data.familia.leadId}`}
                     className="inline-block px-4 py-2 rounded-lg text-sm font-medium"
@@ -205,6 +242,7 @@ export default function FamiliaDetalhePage() {
                     →
                   </Link>
                 </div>
+                {erroPortal && <p role="alert" className="mt-2 text-sm" style={{ color: "#dc2626" }}>{erroPortal}</p>}
               </CardBody>
             </Card>
 

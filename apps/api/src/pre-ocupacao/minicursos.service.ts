@@ -1,0 +1,395 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { v2 as cloudinary } from 'cloudinary';
+import { Readable } from 'stream';
+import { Logger } from '../logger';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { uploadPreOcupacaoFile } from './pre-ocupacao-upload.util';
+import { dataReposicao, situacaoPresenca } from './pre-ocupacao-status.util';
+import {
+  MinicursoExplicacao,
+  MinicursoPergunta,
+  corrigirMinicurso,
+  faltasParaPublicar,
+  normalizarExplicacoes,
+  normalizarPerguntasMinicurso,
+} from './minicurso.util';
+
+export const LIMITE_APRESENTACAO = 10 * 1024 * 1024; // teto do Cloudinary para PDF
+
+type Minicurso = Prisma.PreOcupacaoMinicursoGetPayload<object>;
+const perguntasDe = (m: Minicurso) => m.perguntas as unknown as MinicursoPergunta[];
+const explicacoesDe = (m: Minicurso) => m.explicacoes as unknown as MinicursoExplicacao[];
+
+/**
+ * Minicurso de cada reunião: a equipe cadastra, a família faz no portal (ou a equipe
+ * lança por ela) e, para quem faltou, concluir registra a reposição.
+ */
+@Injectable()
+export class MinicursosService {
+  private readonly logger = new Logger('PreOcupacaoMinicursosService');
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ─── Equipe (CRM) ───────────────────────────────────────────────────────────
+
+  async detalhe(tenantId: string, atividadeId: string) {
+    await this.atividadeOuErro(tenantId, atividadeId);
+    const m = await this.prisma.preOcupacaoMinicurso.findFirst({ where: { atividadeId, tenantId } });
+    if (!m) return { minicurso: null, faltas: [], familias: [] };
+    const [familias, participacoes, progressos, tentativas] = await Promise.all([
+      this.prisma.preOcupacaoFamilia.findMany({
+        where: { tenantId, status: 'ATIVA' },
+        select: { id: true, numero: true, lead: { select: { nome: true, nomeCorreto: true } } },
+        orderBy: { numero: 'asc' },
+      }),
+      this.prisma.preOcupacaoAtividadeParticipante.findMany({
+        where: { atividadeId },
+        select: { familiaId: true, status: true, reposicaoEm: true },
+      }),
+      this.prisma.preOcupacaoMinicursoProgresso.findMany({ where: { minicursoId: m.id } }),
+      this.prisma.preOcupacaoMinicursoTentativa.findMany({
+        where: { minicursoId: m.id },
+        orderBy: { criadoEm: 'desc' },
+      }),
+    ]);
+    const presenca = new Map(participacoes.map((p) => [p.familiaId, situacaoPresenca(p)]));
+    const progresso = new Map(progressos.map((p) => [p.familiaId, p]));
+    return {
+      minicurso: this.paraEquipe(m),
+      faltas: this.faltas(m),
+      familias: familias.map((f) => ({
+        id: f.id,
+        numero: f.numero,
+        nome: f.lead.nomeCorreto || f.lead.nome,
+        presenca: presenca.get(f.id) ?? null,
+        abertoEm: progresso.get(f.id)?.abertoEm ?? null,
+        apresentacaoVistaEm: progresso.get(f.id)?.apresentacaoVistaEm ?? null,
+        concluidoEm: progresso.get(f.id)?.concluidoEm ?? null,
+        tentativas: tentativas.filter((t) => t.familiaId === f.id),
+      })),
+    };
+  }
+
+  async salvar(
+    tenantId: string,
+    atividadeId: string,
+    body: { titulo?: string; introducao?: string; explicacoes?: unknown; perguntas?: unknown },
+    por: string,
+  ) {
+    await this.atividadeOuErro(tenantId, atividadeId);
+    const titulo = String(body?.titulo ?? '').trim().slice(0, 200);
+    if (!titulo) throw new BadRequestException('Preencha o título do minicurso.');
+    const dados = {
+      titulo,
+      introducao: String(body.introducao ?? '').trim().slice(0, 5000) || null,
+      explicacoes: normalizarExplicacoes(body.explicacoes) as unknown as Prisma.InputJsonValue,
+      perguntas: normalizarPerguntasMinicurso(body.perguntas) as unknown as Prisma.InputJsonValue,
+    };
+    const atual = await this.prisma.preOcupacaoMinicurso.findFirst({ where: { atividadeId, tenantId } });
+    if (atual?.status === 'PUBLICADO') {
+      const faltas = this.faltas({ ...atual, ...dados } as Minicurso);
+      if (faltas.length) throw new BadRequestException(`O minicurso está no ar. ${faltas.join(' ')}`);
+    }
+    const m = await this.prisma.preOcupacaoMinicurso.upsert({
+      where: { atividadeId },
+      create: { ...dados, tenantId, atividadeId, criadoPor: por },
+      update: dados,
+    });
+    await this.registrar(tenantId, 'PRE_OCUPACAO_MINICURSO_SALVO', m.id, { atividadeId, por });
+    return { minicurso: this.paraEquipe(m), faltas: this.faltas(m) };
+  }
+
+  async anexarApresentacao(tenantId: string, atividadeId: string, file: any, por: string) {
+    const m = await this.minicursoOuErro(tenantId, atividadeId);
+    if (!file?.buffer) throw new BadRequestException('Arquivo é obrigatório.');
+    if (file.mimetype !== 'application/pdf') throw new BadRequestException('Envie a apresentação em PDF.');
+    if (file.size > LIMITE_APRESENTACAO) throw new BadRequestException('O PDF pode ter no máximo 10 MB.');
+    const { url, publicId } = await uploadPreOcupacaoFile(file, tenantId, `minicursos/${m.id}`);
+    const salvo = await this.prisma.preOcupacaoMinicurso.update({
+      where: { id: m.id },
+      data: {
+        apresentacaoUrl: url,
+        apresentacaoPublicId: publicId,
+        apresentacaoNome: file.originalname || 'apresentacao.pdf',
+        apresentacaoMime: file.mimetype,
+      },
+    });
+    await this.registrar(tenantId, 'PRE_OCUPACAO_MINICURSO_SALVO', m.id, { atividadeId, por, apresentacao: publicId });
+    return { minicurso: this.paraEquipe(salvo), faltas: this.faltas(salvo) };
+  }
+
+  async publicar(tenantId: string, atividadeId: string, publicar: boolean, por: string) {
+    const m = await this.minicursoOuErro(tenantId, atividadeId);
+    if (publicar) {
+      const faltas = this.faltas(m);
+      if (faltas.length) throw new BadRequestException(faltas.join(' '));
+    }
+    const salvo = await this.prisma.preOcupacaoMinicurso.update({
+      where: { id: m.id },
+      data: publicar
+        ? { status: 'PUBLICADO', publicadoEm: m.publicadoEm ?? new Date(), publicadoPor: por }
+        : { status: 'RASCUNHO' },
+    });
+    await this.registrar(
+      tenantId,
+      publicar ? 'PRE_OCUPACAO_MINICURSO_PUBLICADO' : 'PRE_OCUPACAO_MINICURSO_DESPUBLICADO',
+      m.id,
+      { atividadeId, por },
+    );
+    return { minicurso: this.paraEquipe(salvo), faltas: this.faltas(salvo) };
+  }
+
+  /** Lançamento manual: a família respondeu no plantão, por telefone ou no papel. */
+  async lancarManual(
+    tenantId: string,
+    atividadeId: string,
+    familiaId: string,
+    body: { dia?: string; respostas?: unknown; observacao?: string },
+    por: string,
+  ) {
+    const atividade = await this.atividadeOuErro(tenantId, atividadeId);
+    const m = await this.minicursoOuErro(tenantId, atividadeId);
+    if (m.status !== 'PUBLICADO') throw new BadRequestException('Publique o minicurso antes de lançar respostas.');
+    const familia = await this.prisma.preOcupacaoFamilia.findFirst({
+      where: { id: familiaId, tenantId, status: 'ATIVA' },
+      select: { id: true },
+    });
+    if (!familia) throw new NotFoundException('Família não encontrada.');
+    if (!body?.dia) throw new BadRequestException('Informe o dia em que a família respondeu.');
+    const feitoEm = dataReposicao(body.dia, atividade.dataAgendada);
+    const r = await this.gravarTentativa(m, familiaId, body.respostas, {
+      origem: 'MANUAL',
+      feitoEm,
+      lancadoPor: por,
+      observacao: String(body.observacao ?? '').trim().slice(0, 1000) || null,
+    });
+    await this.registrar(tenantId, 'PRE_OCUPACAO_MINICURSO_LANCADO', m.id, {
+      atividadeId, familiaId, por, acertos: r.acertos, total: r.total, aprovado: r.aprovado, feitoEm,
+    });
+    return r;
+  }
+
+  async apresentacaoEquipe(tenantId: string, atividadeId: string) {
+    return this.baixarApresentacao(await this.minicursoOuErro(tenantId, atividadeId));
+  }
+
+  // ─── Família (portal) ───────────────────────────────────────────────────────
+
+  /** Todos os minicursos no ar, inclusive das reuniões em que a família esteve. */
+  async listarDaFamilia(tenantId: string, familiaId: string) {
+    const lista = await this.prisma.preOcupacaoMinicurso.findMany({
+      where: { tenantId, status: 'PUBLICADO' },
+      include: this.incluirFamilia(familiaId),
+    });
+    return lista
+      .sort((a, b) => b.atividade.dataAgendada.getTime() - a.atividade.dataAgendada.getTime())
+      .map((m) => this.resumoFamilia(m));
+  }
+
+  /** `soVer`: aberto pela equipe no lugar da família, então não marca que a família abriu. */
+  async abrirDaFamilia(tenantId: string, familiaId: string, id: string, soVer = false) {
+    const m = await this.publicadoOuErro(tenantId, familiaId, id);
+    if (!soVer && !m.progressos[0]?.abertoEm) {
+      const abertoEm = new Date();
+      await this.prisma.preOcupacaoMinicursoProgresso.upsert({
+        where: { minicursoId_familiaId: { minicursoId: id, familiaId } },
+        create: { minicursoId: id, familiaId, abertoEm },
+        update: { abertoEm },
+      });
+    }
+    return {
+      ...this.resumoFamilia(m),
+      introducao: m.introducao,
+      explicacoes: explicacoesDe(m),
+      temApresentacao: !!m.apresentacaoPublicId,
+      apresentacaoVista: !!m.progressos[0]?.apresentacaoVistaEm,
+      // A resposta certa nunca vai para o navegador da família
+      perguntas: perguntasDe(m).map((p) => ({ id: p.id, enunciado: p.enunciado, opcoes: p.opcoes })),
+    };
+  }
+
+  async apresentacaoDaFamilia(tenantId: string, familiaId: string, id: string, soVer = false) {
+    const m = await this.publicadoOuErro(tenantId, familiaId, id);
+    const arquivo = await this.baixarApresentacao(m);
+    if (!soVer && !m.progressos[0]?.apresentacaoVistaEm) {
+      const agora = new Date();
+      await this.prisma.preOcupacaoMinicursoProgresso.upsert({
+        where: { minicursoId_familiaId: { minicursoId: id, familiaId } },
+        create: { minicursoId: id, familiaId, abertoEm: agora, apresentacaoVistaEm: agora },
+        update: { apresentacaoVistaEm: agora },
+      });
+    }
+    return arquivo;
+  }
+
+  async responderDaFamilia(tenantId: string, familiaId: string, id: string, respostas: unknown) {
+    const m = await this.publicadoOuErro(tenantId, familiaId, id);
+    if (m.apresentacaoPublicId && !m.progressos[0]?.apresentacaoVistaEm) {
+      throw new BadRequestException('Abra a apresentação antes de responder as perguntas.');
+    }
+    const r = await this.gravarTentativa(m, familiaId, respostas, { origem: 'PORTAL', feitoEm: new Date() });
+    if (r.aprovado) {
+      await this.registrar(tenantId, 'PORTAL_FAMILIA_MINICURSO_CONCLUIDO', id, {
+        familiaId, atividadeId: m.atividadeId, reposicaoRegistrada: r.reposicaoRegistrada,
+      });
+    }
+    const explicacao = new Map(perguntasDe(m).map((p) => [p.id, p.explicacao]));
+    return {
+      aprovado: r.aprovado,
+      acertos: r.acertos,
+      total: r.total,
+      reposicaoRegistrada: r.reposicaoRegistrada,
+      resultado: r.itens.map((i) => ({
+        perguntaId: i.perguntaId,
+        correta: i.correta,
+        explicacao: i.correta ? explicacao.get(i.perguntaId) || null : null,
+      })),
+    };
+  }
+
+  // ─── Internos ───────────────────────────────────────────────────────────────
+
+  private async gravarTentativa(
+    m: Minicurso,
+    familiaId: string,
+    respostas: unknown,
+    dados: { origem: 'PORTAL' | 'MANUAL'; feitoEm: Date; lancadoPor?: string; observacao?: string | null },
+  ) {
+    const r = corrigirMinicurso(perguntasDe(m), respostas);
+    const reposicaoRegistrada = await this.prisma.$transaction(async (tx) => {
+      await tx.preOcupacaoMinicursoTentativa.create({
+        data: {
+          minicursoId: m.id,
+          familiaId,
+          ...dados,
+          respostas: r.itens as unknown as Prisma.InputJsonValue,
+          acertos: r.acertos,
+          total: r.total,
+          aprovado: r.aprovado,
+        },
+      });
+      if (!r.aprovado) return false;
+      await tx.preOcupacaoMinicursoProgresso.upsert({
+        where: { minicursoId_familiaId: { minicursoId: m.id, familiaId } },
+        create: { minicursoId: m.id, familiaId },
+        update: {},
+      });
+      // Refazer depois de concluir não muda a data da primeira conclusão
+      await tx.preOcupacaoMinicursoProgresso.updateMany({
+        where: { minicursoId: m.id, familiaId, concluidoEm: null },
+        data: { concluidoEm: dados.feitoEm },
+      });
+      // Só quem faltou tem reposição; quem esteve presente continua como presente
+      const { count } = await tx.preOcupacaoAtividadeParticipante.updateMany({
+        where: { atividadeId: m.atividadeId, familiaId, status: 'FALTOU', reposicaoEm: null },
+        data: {
+          reposicaoEm: dados.feitoEm,
+          reposicaoPor: dados.origem === 'PORTAL' ? 'Minicurso no portal' : `Minicurso lançado por ${dados.lancadoPor}`,
+        },
+      });
+      return count > 0;
+    });
+    return { ...r, reposicaoRegistrada };
+  }
+
+  private incluirFamilia(familiaId: string) {
+    return {
+      atividade: {
+        select: {
+          dataAgendada: true,
+          participantes: { where: { familiaId }, select: { status: true, reposicaoEm: true } },
+        },
+      },
+      progressos: { where: { familiaId } },
+    };
+  }
+
+  private resumoFamilia(m: {
+    id: string;
+    titulo: string;
+    atividade: { dataAgendada: Date; participantes: { status: string; reposicaoEm: Date | null }[] };
+    progressos: { concluidoEm: Date | null }[];
+  }) {
+    const p = m.atividade.participantes[0];
+    return {
+      id: m.id,
+      titulo: m.titulo,
+      dataReuniao: m.atividade.dataAgendada,
+      presenca: p ? situacaoPresenca(p) : null,
+      concluidoEm: m.progressos[0]?.concluidoEm ?? null,
+    };
+  }
+
+  private async publicadoOuErro(tenantId: string, familiaId: string, id: string) {
+    const m = await this.prisma.preOcupacaoMinicurso.findFirst({
+      where: { id, tenantId, status: 'PUBLICADO' },
+      include: this.incluirFamilia(familiaId),
+    });
+    if (!m) throw new NotFoundException('Minicurso não encontrado.');
+    return m;
+  }
+
+  private async baixarApresentacao(m: Minicurso) {
+    const publicId = m.apresentacaoPublicId;
+    if (!publicId) throw new NotFoundException('Este minicurso não tem apresentação.');
+    const assinar = (pid: string) =>
+      (cloudinary.utils as any).private_download_url(pid, '', {
+        resource_type: 'raw',
+        type: 'authenticated',
+        expires_at: Math.floor(Date.now() / 1000) + 120,
+        attachment: false,
+      }) as string;
+    // O public_id de raw pode ou não trazer a extensão (ver CLAUDE.md)
+    const urls = [assinar(publicId)];
+    if (!publicId.endsWith('.pdf')) urls.push(assinar(`${publicId}.pdf`));
+    if (m.apresentacaoUrl) urls.push(m.apresentacaoUrl);
+    for (const url of urls) {
+      const res = await fetch(url);
+      if (res.ok && res.body) {
+        return { stream: Readable.from(res.body as any), mimeType: m.apresentacaoMime || 'application/pdf' };
+      }
+    }
+    this.logger.error(`Apresentação indisponível no storage: minicurso=${m.id}`);
+    throw new NotFoundException('Não foi possível abrir a apresentação agora. Tente novamente.');
+  }
+
+  private faltas(m: Minicurso) {
+    return faltasParaPublicar({
+      titulo: m.titulo,
+      explicacoes: explicacoesDe(m),
+      perguntas: perguntasDe(m),
+      temApresentacao: !!m.apresentacaoPublicId,
+    });
+  }
+
+  private paraEquipe(m: Minicurso) {
+    const { id, titulo, introducao, explicacoes, perguntas, apresentacaoNome, status, publicadoEm, publicadoPor } = m;
+    return { id, titulo, introducao, explicacoes, perguntas, apresentacaoNome, status, publicadoEm, publicadoPor };
+  }
+
+  private async atividadeOuErro(tenantId: string, id: string) {
+    const a = await this.prisma.preOcupacaoAtividade.findFirst({ where: { id, tenantId } });
+    if (!a) throw new NotFoundException('Sessão não encontrada.');
+    return a;
+  }
+
+  private async minicursoOuErro(tenantId: string, atividadeId: string) {
+    const m = await this.prisma.preOcupacaoMinicurso.findFirst({ where: { atividadeId, tenantId } });
+    if (!m) throw new NotFoundException('Salve o minicurso primeiro.');
+    return m;
+  }
+
+  private registrar(
+    tenantId: string,
+    action: Parameters<AuditService['log']>[0]['action'],
+    resourceId: string,
+    metadata: Record<string, any>,
+  ) {
+    return this.audit.log({ tenantId, action, resourceType: 'PreOcupacaoMinicurso', resourceId, metadata });
+  }
+}

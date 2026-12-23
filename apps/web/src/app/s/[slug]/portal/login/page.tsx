@@ -1,89 +1,121 @@
 "use client";
 
 import Image from "next/image";
-import { FormEvent, useState } from "react";
+import { FormEvent, startTransition, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { portalLogin } from "@/lib/portal-familia.service";
+import { PortalPedido, portalPedirCodigo } from "@/lib/portal-familia.service";
+import { useAcessibilidade } from "../_components/Acessibilidade";
+import { ConfirmarCodigo } from "../_components/ConfirmarCodigo";
+import { Aviso, botaoCheio, cartao } from "../_components/PortalShell";
 
 const LOGO_URL =
   "https://res.cloudinary.com/divurdnpz/image/upload/e_trim/v1783042264/via-crm/sites/sp9/yvzu4cu5xuswjbgayc35.jpg";
 
+function mascararCpf(v: string) {
+  return v
+    .replace(/\D/g, "")
+    .slice(0, 11)
+    .replace(/(\d{3})(\d)/, "$1.$2")
+    .replace(/(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/(\d{3})(\d{1,2})$/, (m, a, b, i) => (i >= 8 ? `${a}-${b}` : m));
+}
+
 export default function PortalFamiliaLoginPage() {
-  const params = useParams<{ slug: string }>();
-  const slug = params.slug as string;
+  const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
+  const { barra, tema, classe, estilos } = useAcessibilidade();
 
   const [cpf, setCpf] = useState("");
-  const [telefoneFinal, setTelefoneFinal] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [pedido, setPedido] = useState<PortalPedido | null>(null);
+  const [tempoAcabou, setTempoAcabou] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    // O endereço só pode ser lido depois de montar (não existe no servidor)
+    setTempoAcabou(new URLSearchParams(window.location.search).has("tempo"));
+  }, []);
+
+  async function pedir(e: FormEvent) {
     e.preventDefault();
-    setError(null);
-    setLoading(true);
+    setErro(null);
+    setOcupado(true);
     try {
-      await portalLogin(slug, cpf, telefoneFinal);
-      router.replace(`/s/${slug}/portal`);
-    } catch (err: any) {
-      setError(err.message ?? "Não foi possível entrar. Verifique os dados e tente novamente.");
+      setPedido(await portalPedirCodigo(slug, cpf));
+      setTempoAcabou(false);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Não foi possível pedir o código. Tente novamente.");
     } finally {
-      setLoading(false);
+      setOcupado(false);
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-sm space-y-6">
+    <div style={tema} className={`${classe} min-h-screen bg-[var(--p-fundo)] px-4 py-5 text-[var(--p-texto)]`}>
+      {estilos}
+      {barra}
+      <main className="mx-auto mt-8 w-full max-w-md space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="text-2xl font-bold text-slate-950 mb-1">Área da Família</p>
-            <p className="text-sm text-slate-500">Acompanhe seus atendimentos e solicitações</p>
+            <h1 className="text-3xl font-bold">Portal da Família</h1>
+            <p className="mt-1 text-base text-[var(--p-suave)]">SIM José Bonifácio</p>
           </div>
-          <div className="relative h-14 w-14 shrink-0">
-            <Image src={LOGO_URL} alt="SIM José Bonifácio" fill unoptimized className="object-contain" />
+          <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-white">
+            <Image src={LOGO_URL} alt="" fill unoptimized className="object-contain" />
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="rounded-[1.5rem] border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-          {error && (
-            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>
-          )}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">CPF</label>
-            <input
-              value={cpf}
-              onChange={(e) => setCpf(e.target.value)}
-              required
-              disabled={loading}
-              inputMode="numeric"
-              placeholder="000.000.000-00"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-950 disabled:opacity-50"
+        {tempoAcabou && (
+          <p role="status" className="rounded-xl border-2 border-[var(--p-borda)] bg-[var(--p-realce)] px-4 py-3 text-base">
+            Seu tempo de acesso acabou. Entre de novo para continuar.
+          </p>
+        )}
+
+        {pedido ? (
+          <div className={`${cartao} space-y-4`}>
+            <div role="status" className="space-y-2">
+              <p className="text-xl font-bold">Olá, {pedido.nome}!</p>
+              <p className="text-base">
+                Enviamos o código para o WhatsApp <strong className="whitespace-nowrap">{pedido.telefone}</strong>. Ele vale por 10 minutos.
+              </p>
+            </div>
+            <ConfirmarCodigo
+              slug={slug}
+              pedidoId={pedido.pedidoId}
+              pedirOutro={() => portalPedirCodigo(slug, cpf)}
+              onConfirmado={() => startTransition(() => router.replace(`/s/${slug}/portal`))}
             />
+            <button type="button" onClick={() => setPedido(null)} className="min-h-11 w-full text-base font-semibold underline">
+              Não sou eu, corrigir o CPF
+            </button>
+            <p className="border-t border-[var(--p-borda)] pt-4 text-base text-[var(--p-suave)]">
+              <strong>Este número não é seu?</strong> Peça o código para a pessoa da família que usa este WhatsApp. Se ninguém da família usa este número, fale com a equipe de atendimento.
+            </p>
           </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Últimos 4 números do telefone</label>
-            <input
-              value={telefoneFinal}
-              onChange={(e) => setTelefoneFinal(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              required
-              disabled={loading}
-              inputMode="numeric"
-              maxLength={4}
-              placeholder="0000"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-950 disabled:opacity-50"
-            />
-            <p className="text-xs text-slate-400">Os 4 últimos números do telefone cadastrado com a equipe.</p>
-          </div>
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-full bg-slate-950 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
-          >
-            {loading ? "Entrando..." : "Entrar"}
-          </button>
-        </form>
-      </div>
+        ) : (
+          <form onSubmit={pedir} className={`${cartao} space-y-4`}>
+            {erro && <Aviso>{erro}</Aviso>}
+            <label className="block text-base font-semibold">
+              Seu CPF
+              <input
+                value={cpf}
+                onChange={(e) => setCpf(mascararCpf(e.target.value))}
+                required
+                inputMode="numeric"
+                placeholder="000.000.000-00"
+                className="mt-2 w-full rounded-xl border-2 border-[var(--p-borda)] bg-[var(--p-cartao)] px-4 py-3 text-xl outline-none focus:border-[var(--p-destaque)]"
+              />
+            </label>
+            <button type="submit" disabled={ocupado || cpf.length !== 14} className={botaoCheio}>
+              {ocupado ? "Enviando..." : "Receber código no WhatsApp"}
+            </button>
+          </form>
+        )}
+
+        <p className="text-base text-[var(--p-suave)]">
+          O código não chegou ou o número mudou? Fale com a equipe de atendimento.
+        </p>
+      </main>
     </div>
   );
 }

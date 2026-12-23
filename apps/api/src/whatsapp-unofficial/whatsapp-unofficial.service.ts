@@ -26,6 +26,7 @@ import {
   type AuthStatePruneResult,
 } from './auth-state-prune.util';
 import { autorDaReacao, jidSemAparelho, juntarReacoes, type MapaReacoes } from './group-reactions.util';
+import { lidDaConversa, mesmoTelefone } from './destino-envio.util';
 
 const logger = new Logger('WhatsappUnofficialService');
 
@@ -2661,30 +2662,30 @@ export class WhatsappUnofficialService implements OnModuleDestroy {
   // recebida da conversa), e só cai no JID de telefone como último recurso.
   private async resolveSendJid(sessionId: string, socket: WASocket, phone: string): Promise<string> {
     const digits = digitsOnly(phone);
-    const alvo = phoneMatchSuffix(digits);
 
     // 1) Mapa LID→telefone da sessão (populado no sync de contatos), invertido.
     const map = this.lidToPhone.get(sessionId);
     if (map) {
       for (const [lid, ph] of map) {
-        if (phoneMatchSuffix(ph) === alvo) return `${lid}@lid`;
+        if (mesmoTelefone(ph, digits)) return `${lid}@lid`;
       }
     }
 
-    // 2) Último `remoteJid` visto em mensagem recebida desse contato — é o endereço
-    //    que o WhatsApp realmente usa nessa conversa.
+    // 2) Último `remoteJid` visto em mensagem recebida DESTE telefone — é o endereço que o
+    //    WhatsApp realmente usa. O lead pode ter mensagens de outro número (ver util).
     const telefoneKey = telefoneKeyFrom(digits);
     if (telefoneKey) {
-      const ev = await this.prisma.leadEvent.findFirst({
+      const eventos = await this.prisma.leadEvent.findMany({
         where: {
           channel: 'whatsapp.unofficial.in',
           lead: { telefoneKey, deletedAt: null },
         },
         orderBy: { criadoEm: 'desc' },
+        take: 30,
         select: { payloadRaw: true },
-      }).catch(() => null);
-      const remoteJid = (ev?.payloadRaw as any)?.rawMsg?.key?.remoteJid;
-      if (typeof remoteJid === 'string' && remoteJid.endsWith('@lid')) return remoteJid;
+      }).catch(() => []);
+      const lid = lidDaConversa(eventos.map((e) => e.payloadRaw), digits);
+      if (lid) return lid;
     }
 
     return this.resolveJid(socket, phone);

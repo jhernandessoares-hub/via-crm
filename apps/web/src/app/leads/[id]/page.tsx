@@ -217,7 +217,7 @@ type LeadCalendarEvent = {
 type StatusEvidence = {
   id: string;
   fromStage: string | null;
-  toStage: string;
+  toStage: string | null; // null = anexado sem mudar o status
   motivo: string | null;
   changedByName: string | null;
   createdAt: string;
@@ -255,6 +255,7 @@ const SP9_PRE_OCUPACAO_STAGE_KEYS = new Set([
   "SP9_REGISTRADO",
   // Pipeline padrão (tenants de teste)
   "ASSINATURA_CONTRATO",
+  "CONTRATO_ASSINADO",
   "BANCO",
   "REGISTRO",
   "ENTREGA_CONTRATO_REGISTRADO",
@@ -2397,6 +2398,7 @@ export default function LeadDetailChatPage() {
   const [evidencePreview, setEvidencePreview] = useState<{ url: string; mime: string; nome: string } | null>(null);
   const [evidenceLoadingId, setEvidenceLoadingId] = useState<string | null>(null); // doc em carregamento (evita cliques repetidos)
   const [evidenceModalOpen, setEvidenceModalOpen] = useState(false);
+  const [anexarDocOpen, setAnexarDocOpen] = useState(false);
   const [pendingStage, setPendingStage] = useState<PipelineStage | null>(null);
   const [pendenciasModalOpen, setPendenciasModalOpen] = useState(false);
   const [pendenciasReloadKey, setPendenciasReloadKey] = useState(0);
@@ -2702,6 +2704,21 @@ export default function LeadDetailChatPage() {
     } catch {
       setStatusEvidences([]);
     }
+  }
+
+  const podeAnexarDoPortal =
+    isSP9(user?.tenantId) && user?.role !== "PARTNER" && SP9_PRE_OCUPACAO_STAGE_KEYS.has((lead as any)?.stageKey);
+
+  async function enviarEvidencia(nome: string, file: File): Promise<string> {
+    const doc = await apiFetch(`/leads/${id}/documents`, {
+      method: "POST",
+      body: JSON.stringify({ tipo: "EVIDENCIA_TRANSICAO", nome }),
+    });
+    if (!doc?.id) throw new Error("Não foi possível registrar o documento. Tente novamente.");
+    const form = new FormData();
+    form.append("file", file);
+    await apiFetch(`/leads/${id}/documents/${doc.id}/upload`, { method: "POST", body: form });
+    return doc.id;
   }
 
   async function loadTransitions(leadId: string) {
@@ -4537,20 +4554,7 @@ function discardAiSuggestion() {
               let evidenceDocumentId: string | undefined;
 
               if (payload.file) {
-                const docRes = await apiFetch(`/leads/${id}/documents`, {
-                  method: "POST",
-                  body: JSON.stringify({ tipo: "EVIDENCIA_TRANSICAO", nome: payload.docLabel || `Evidência — ${pendingStage.name}` }),
-                });
-                if (!docRes?.id) {
-                  throw new Error("Não foi possível registrar a evidência. Tente novamente.");
-                }
-                const uploadForm = new FormData();
-                uploadForm.append("file", payload.file);
-                await apiFetch(`/leads/${id}/documents/${docRes.id}/upload`, {
-                  method: "POST",
-                  body: uploadForm,
-                });
-                evidenceDocumentId = docRes.id;
+                evidenceDocumentId = await enviarEvidencia(payload.docLabel || `Evidência — ${pendingStage.name}`, payload.file);
               }
 
               // Só move após upload (quando há arquivo) confirmado; backend valida a regra.
@@ -4662,6 +4666,7 @@ function discardAiSuggestion() {
                 )}
                 <EvidenceUploadModal
                   isOpen={evidenceModalOpen}
+                  mostraPortal={isSP9(user?.tenantId)}
                   stageName={pendingStage?.name ?? ""}
                   isOwner={user?.role === "OWNER"}
                   needsDocument={Boolean(pendingStage?.requiresEvidence) || currentStageRequiresEvidence}
@@ -6083,8 +6088,8 @@ function discardAiSuggestion() {
             </>
             )}
 
-            {/* Evidências de Status — só aparece quando há evidência/justificativa registrada */}
-            {statusEvidences.length > 0 && (
+            {/* Evidências de Status — aparece quando há registro, ou quando a equipe pode anexar para o portal */}
+            {(statusEvidences.length > 0 || podeAnexarDoPortal) && (
               <div className="rounded-xl border border-[var(--shell-card-border)] bg-[var(--shell-card-bg)] overflow-hidden">
                 <button
                   type="button"
@@ -6099,13 +6104,25 @@ function discardAiSuggestion() {
                   <span className="text-[var(--shell-subtext)]">{evidencesOpen ? "▲" : "▼"}</span>
                 </button>
 
+                {evidencesOpen && podeAnexarDoPortal && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--shell-card-border)] px-4 py-3">
+                    <span className="text-xs text-[var(--shell-subtext)]">Contrato, manual, atas, vistoria e chaves aparecem no portal da família.</span>
+                    <button
+                      type="button"
+                      onClick={() => setAnexarDocOpen(true)}
+                      className="shrink-0 rounded-lg border border-[var(--shell-card-border)] px-3 py-1.5 text-xs font-medium text-[var(--shell-text)] hover:bg-[var(--shell-bg)]"
+                    >
+                      + Anexar documento
+                    </button>
+                  </div>
+                )}
                 {evidencesOpen && (
                   <ul className="divide-y divide-[var(--shell-card-border)]">
                     {statusEvidences.map((ev) => (
                       <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
                         <div className="min-w-0 flex-1">
                           <div className="font-medium text-[var(--shell-text)]">
-                            {ev.fromStage ? `${ev.fromStage} → ` : ""}{ev.toStage}
+                            {ev.toStage ? `${ev.fromStage ? `${ev.fromStage} → ` : ""}${ev.toStage}` : "Documento anexado"}
                           </div>
                           {ev.document && (
                             <div className="mt-0.5 flex items-center gap-1 font-semibold text-blue-700 dark:text-blue-300">
@@ -6145,6 +6162,19 @@ function discardAiSuggestion() {
                 )}
               </div>
             )}
+
+            <EvidenceUploadModal
+              isOpen={anexarDocOpen}
+              avulso
+              stageName=""
+              onClose={() => setAnexarDocOpen(false)}
+              onConfirm={async ({ file, docLabel }) => {
+                if (!file || !docLabel) return;
+                await enviarEvidencia(docLabel, file);
+                await loadStatusEvidences(id);
+                setAnexarDocOpen(false);
+              }}
+            />
 
             {leftTab === "documentos" && (
             <>

@@ -200,6 +200,7 @@ model Tenant {
   preOcupacaoFamiliaCounter     TenantPreOcupacaoFamiliaCounter?
   preOcupacaoDemandaCounter     TenantPreOcupacaoDemandaCounter?
   preOcupacaoConteudos          PreOcupacaoConteudo[]
+  preOcupacaoMinicursos         PreOcupacaoMinicurso[]
   preOcupacaoAtendimentos       PreOcupacaoAtendimento[]
   planejamentoTtsAtividades     PlanejamentoTtsAtividade[]
   planejamentoTtsParcelas       PlanejamentoTtsParcela[]
@@ -1326,6 +1327,7 @@ model LeadParticipante {
   tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   events         LeadEvent[]    @relation("LeadParticipanteEvents")
   documents      LeadDocument[] @relation("LeadParticipanteDocuments")
+  portalSessoes  PreOcupacaoFamiliaSession[]
 
   @@index([leadId])
   @@index([tenantId])
@@ -2099,6 +2101,8 @@ model PreOcupacaoFamilia {
   sessions      PreOcupacaoFamiliaSession[]
   atendimentos  PreOcupacaoAtendimento[]
   questionarios PreOcupacaoQuestionarioEnvio[]
+  minicursos    PreOcupacaoMinicursoProgresso[]
+  minicursoTentativas PreOcupacaoMinicursoTentativa[]
 
   @@unique([tenantId, numero])
   @@index([tenantId, status])
@@ -2115,10 +2119,21 @@ model PreOcupacaoFamiliaSession {
   expiresAt DateTime
   revokedAt DateTime?
   criadoEm  DateTime  @default(now())
+  // Código enviado no WhatsApp cadastrado: só ele libera contrato e dados completos
+  codigoHash       String?
+  codigoExpiraEm   DateTime?
+  codigoEnviadoEm  DateTime?
+  codigoEnvios     Int       @default(0)
+  codigoTentativas Int       @default(0)
+  liberadoAte      DateTime?
+  // Participante do lead que entrou com o próprio CPF; nulo = titular. Sair do cadastro derruba o acesso
+  participanteId   String?
 
-  familia PreOcupacaoFamilia @relation(fields: [familiaId], references: [id], onDelete: Cascade)
+  familia      PreOcupacaoFamilia @relation(fields: [familiaId], references: [id], onDelete: Cascade)
+  participante LeadParticipante?  @relation(fields: [participanteId], references: [id], onDelete: Cascade)
 
   @@index([familiaId])
+  @@index([participanteId])
   @@map("pre_ocupacao_familia_sessions")
 }
 
@@ -2163,10 +2178,93 @@ model PreOcupacaoAtividade {
   participantes             PreOcupacaoAtividadeParticipante[]
   planejamentoTtsAtividades PlanejamentoTtsAtividade[]
   agendamentosConvite       PreOcupacaoConviteAgendamento[]
+  minicurso                 PreOcupacaoMinicurso?
 
   @@index([tenantId, categoria])
   @@index([tenantId, dataAgendada])
   @@map("pre_ocupacao_atividades")
+}
+
+enum PreOcupacaoMinicursoStatus {
+  RASCUNHO
+  PUBLICADO
+}
+
+enum PreOcupacaoMinicursoOrigem {
+  PORTAL
+  MANUAL
+}
+
+/// Minicurso da reunião (reposição online de quem faltou; aberto também a quem foi).
+model PreOcupacaoMinicurso {
+  id                   String                     @id @default(uuid())
+  tenantId             String
+  atividadeId          String                     @unique
+  titulo               String
+  introducao           String?
+  // [{ titulo, texto }]
+  explicacoes          Json
+  // [{ id, enunciado, opcoes: [{ id, texto }], corretaId, explicacao }]
+  perguntas            Json
+  apresentacaoUrl      String?
+  apresentacaoPublicId String?
+  apresentacaoNome     String?
+  apresentacaoMime     String?
+  status               PreOcupacaoMinicursoStatus @default(RASCUNHO)
+  publicadoEm          DateTime?
+  publicadoPor         String?
+  criadoPor            String
+  criadoEm             DateTime                   @default(now())
+  atualizadoEm         DateTime                   @updatedAt
+
+  tenant     Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  atividade  PreOcupacaoAtividade            @relation(fields: [atividadeId], references: [id], onDelete: Restrict)
+  progressos PreOcupacaoMinicursoProgresso[]
+  tentativas PreOcupacaoMinicursoTentativa[]
+
+  @@index([tenantId, status])
+  @@map("pre_ocupacao_minicursos")
+}
+
+/// Evidência do percurso da família: acesso, abertura da apresentação e conclusão.
+model PreOcupacaoMinicursoProgresso {
+  id                  String    @id @default(uuid())
+  minicursoId         String
+  familiaId           String
+  abertoEm            DateTime?
+  apresentacaoVistaEm DateTime?
+  concluidoEm         DateTime?
+
+  minicurso PreOcupacaoMinicurso @relation(fields: [minicursoId], references: [id], onDelete: Restrict)
+  familia   PreOcupacaoFamilia   @relation(fields: [familiaId], references: [id], onDelete: Restrict)
+
+  @@unique([minicursoId, familiaId])
+  @@index([familiaId])
+  @@map("pre_ocupacao_minicurso_progressos")
+}
+
+/// Cada envio de respostas. Guarda cópia das perguntas para valer como evidência
+/// mesmo que o minicurso seja editado depois.
+model PreOcupacaoMinicursoTentativa {
+  id          String                     @id @default(uuid())
+  minicursoId String
+  familiaId   String
+  origem      PreOcupacaoMinicursoOrigem
+  respostas   Json
+  acertos     Int
+  total       Int
+  aprovado    Boolean
+  feitoEm     DateTime
+  lancadoPor  String?
+  observacao  String?
+  criadoEm    DateTime                   @default(now())
+
+  minicurso PreOcupacaoMinicurso @relation(fields: [minicursoId], references: [id], onDelete: Restrict)
+  familia   PreOcupacaoFamilia   @relation(fields: [familiaId], references: [id], onDelete: Restrict)
+
+  @@index([minicursoId, familiaId])
+  @@index([familiaId])
+  @@map("pre_ocupacao_minicurso_tentativas")
 }
 
 model PreOcupacaoMensagemTemplate {

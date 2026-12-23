@@ -1,120 +1,101 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import {
-  DEMANDA_TIPO_LABEL,
-  PortalDemanda,
-  clearPortalToken,
-  getPortalToken,
-  portalListarDemandas,
-  portalLogout,
-  portalMe,
-} from "@/lib/portal-familia.service";
+import { useParams } from "next/navigation";
+import { CalendarCheck, FolderOpen, MessageSquare } from "lucide-react";
+import { PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
+import { Aviso, PortalShell, cartao, usePortalFamilia } from "./_components/PortalShell";
+import { CartaoReuniao } from "./_components/Reunioes";
 
-export default function PortalFamiliaDashboardPage() {
-  const params = useParams<{ slug: string }>();
-  const slug = params.slug as string;
-  const router = useRouter();
+export default function PortalFamiliaInicioPage() {
+  const { slug } = useParams<{ slug: string }>();
+  return (
+    <PortalShell slug={slug}>
+      <Inicio slug={slug} />
+    </PortalShell>
+  );
+}
 
-  const [nome, setNome] = useState<string | null>(null);
+function Inicio({ slug }: { slug: string }) {
+  const { nome } = usePortalFamilia();
+  const [reunioes, setReunioes] = useState<PortalReuniao[] | null>(null);
   const [demandas, setDemandas] = useState<PortalDemanda[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [erro, setErro] = useState(false);
+  const base = `/s/${slug}/portal`;
 
   useEffect(() => {
-    if (!getPortalToken(slug)) {
-      router.replace(`/s/${slug}/portal/login`);
-      return;
-    }
-    (async () => {
-      try {
-        const [me, lista] = await Promise.all([portalMe(slug), portalListarDemandas(slug)]);
-        setNome(me.lead.nome);
-        setDemandas(lista);
-      } catch (err: any) {
-        setError(err.message ?? "Não foi possível carregar seus dados.");
-        clearPortalToken(slug);
-        router.replace(`/s/${slug}/portal/login`);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [slug, router]);
+    portalReunioes(slug).then(setReunioes).catch(() => setErro(true));
+    portalListarDemandas(slug).then(setDemandas).catch(() => undefined);
+  }, [slug]);
 
-  async function handleLogout() {
-    await portalLogout(slug);
-    router.replace(`/s/${slug}/portal/login`);
-  }
+  const faltas = (reunioes ?? []).filter((r) => r.situacao === "FALTOU");
+  const proxima = (reunioes ?? []).filter((r) => r.situacao === "AGENDADA").at(-1);
+  const abertas = demandas.filter((d) => d.status === "ABERTA").length;
 
-  if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">Carregando...</div>;
-  }
+  const secoes = [
+    { href: `${base}/presencas`, icone: CalendarCheck, titulo: "Presenças em reuniões", texto: "Veja todas as reuniões, se sua presença foi registrada e faça a reposição online das que perdeu." },
+    { href: `${base}/solicitacoes`, icone: MessageSquare, titulo: "Minhas solicitações", texto: "Tire dúvidas, faça pedidos e acompanhe as respostas da equipe." },
+    { href: `${base}/informacoes`, icone: FolderOpen, titulo: "Meus documentos e informações", texto: "Seu apartamento, seu cadastro, quem participa do contrato e seus documentos." },
+  ];
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-10">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xl font-bold text-slate-950">Olá, {nome}</p>
-            <p className="text-sm text-slate-500">Suas solicitações de atendimento</p>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="relative h-12 w-28 shrink-0">
-              <Image
-                src="https://res.cloudinary.com/divurdnpz/image/upload/e_trim/v1783042264/via-crm/sites/sp9/yvzu4cu5xuswjbgayc35.jpg"
-                alt="SIM José Bonifácio"
-                fill
-                unoptimized
-                className="object-contain"
-              />
-            </div>
-            <button onClick={handleLogout} className="text-sm font-medium text-slate-500 hover:text-slate-950">
-              Sair
-            </button>
-          </div>
+    <>
+      <section className="rounded-2xl border border-[var(--p-borda)] p-6 sm:p-8" style={{ background: "var(--p-boasvindas)" }}>
+        <p className="text-base font-semibold text-[var(--p-destaque-forte)]">Boas-vindas ao Portal da Família</p>
+        <h1 className="mt-1 text-3xl font-bold text-[var(--p-texto)]">Olá, {nome}!</h1>
+        <p className="mt-3 max-w-3xl text-lg leading-relaxed text-[var(--p-texto)]">
+          Este é o seu espaço junto à equipe do trabalho social do SIM José Bonifácio. Aqui você acompanha as reuniões,
+          repõe as que perdeu sem sair de casa, fala com a equipe e consulta seu cadastro, seu apartamento e seus documentos.
+        </p>
+      </section>
+
+      <div className="grid gap-6 xl:grid-cols-5">
+        <div className="space-y-6 xl:col-span-3">
+          <section className="space-y-3">
+            <h2 className="text-2xl font-semibold text-[var(--p-texto)]">O que precisa da sua atenção</h2>
+            {erro && <Aviso>Não foi possível carregar suas reuniões. Atualize a página.</Aviso>}
+            {reunioes && faltas.length === 0 && (
+              <div className={`${cartao} text-lg text-[var(--p-texto)]`}>
+                <span className="font-semibold text-emerald-800">Tudo em dia.</span> Você não tem reunião para repor.
+              </div>
+            )}
+            {faltas.map((r) => (
+              <CartaoReuniao key={r.id} slug={slug} r={r} />
+            ))}
+            {abertas > 0 && (
+              <Link href={`${base}/solicitacoes`} className={`block ${cartao} text-lg text-[var(--p-texto)] hover:border-[var(--p-destaque)]`}>
+                Você tem <strong>{abertas}</strong> {abertas === 1 ? "solicitação em aberto" : "solicitações em aberto"}.{" "}
+                <span className="font-semibold text-[var(--p-destaque-forte)] underline">Acompanhar</span>
+              </Link>
+            )}
+          </section>
+
+          {proxima && (
+            <section className="space-y-3">
+              <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Próxima reunião</h2>
+              <CartaoReuniao slug={slug} r={proxima} />
+            </section>
+          )}
         </div>
 
-        {error && <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
-
-        <Link
-          href={`/s/${slug}/portal/nova`}
-          className="block w-full rounded-full bg-slate-950 py-3 text-center text-sm font-semibold text-white transition hover:bg-slate-800"
-        >
-          Nova solicitação
-        </Link>
-
-        <div className="space-y-3">
-          {demandas.length === 0 && (
-            <div className="rounded-[1.5rem] border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
-              Você ainda não tem nenhuma solicitação registrada.
-            </div>
-          )}
-          {demandas.map((d) => (
-            <Link
-              key={d.id}
-              href={`/s/${slug}/portal/demandas/${d.id}`}
-              className="block rounded-[1.5rem] border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300"
-            >
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold text-slate-950">{d.titulo}</p>
-                <span
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    d.status === "ABERTA" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
-                  }`}
-                >
-                  {d.status === "ABERTA" ? "Em aberto" : "Encerrada"}
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-slate-500">
-                {DEMANDA_TIPO_LABEL[d.tipo]} · {new Date(d.abertaEm).toLocaleDateString("pt-BR")}
-              </p>
+        <section className="space-y-3 xl:col-span-2">
+          <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Para que serve este portal</h2>
+          <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-1">
+          {secoes.map(({ href, icone: Icone, titulo, texto }) => (
+            <Link key={href} href={href} className={`${cartao} flex gap-4 transition hover:border-[var(--p-destaque)]`}>
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--p-ativo)] text-[var(--p-ativo-texto)]">
+                <Icone className="h-6 w-6" aria-hidden />
+              </span>
+              <span>
+                <span className="block text-lg font-semibold leading-snug text-[var(--p-texto)]">{titulo}</span>
+                <span className="mt-1 block text-base text-[var(--p-suave)]">{texto}</span>
+              </span>
             </Link>
           ))}
-        </div>
+          </div>
+        </section>
       </div>
-    </div>
+    </>
   );
 }

@@ -55,6 +55,7 @@ import { QueueService } from '../queue/queue.service';
 import { WhatsappUnofficialService } from '../whatsapp-unofficial/whatsapp-unofficial.service';
 import { MessagingService } from '../messaging/messaging.service';
 import { LeadDocumentsService } from '../lead-documents/lead-documents.service';
+import { filtroDocumentosDoPortal } from '../lead-documents/documentos-portal';
 import { AiService } from '../ai/ai.service';
 import { getNextLeadNumber } from './lead-numbering.helper';
 import { startProactiveOutreach } from './proactive-outreach.helper';
@@ -2949,6 +2950,14 @@ async updateQualification(tenantId: string, leadId: string, data: {
   }
   if ((data as any).cadastroOrigem !== undefined) updateData.cadastroOrigem = (data as any).cadastroOrigem;
 
+  // Trocou o telefone: derruba o portal da família aberto (e códigos pendentes) no número anterior
+  if (updateData.telefone !== undefined) {
+    await this.prisma.preOcupacaoFamiliaSession.updateMany({
+      where: { revokedAt: null, familia: { leadId, lead: { tenantId, telefone: { not: updateData.telefone } } } },
+      data: { revokedAt: new Date() },
+    });
+  }
+
   const updated = await this.prisma.lead.update({
     where: { id: leadId, tenantId },
     data: updateData,
@@ -3367,11 +3376,24 @@ async listStatusEvidences(user: any, leadId: string) {
     },
   });
 
-  if (logs.length === 0) return [];
-
-  // Resolve documentos e nomes de quem moveu, em lote
   const docIds = logs.map((l) => l.evidenceDocumentId).filter((d): d is string => !!d);
-  const userIds = logs.map((l) => l.changedBy).filter((u): u is string => !!u);
+
+  // Documentos anexados sem mudar o status (manual, ata, vistoria...): não têm movimentação
+  const avulsos = await this.prisma.leadDocument.findMany({
+    where: {
+      leadId,
+      tenantId: user.tenantId,
+      id: { notIn: docIds },
+      status: 'ENVIADO',
+      ...filtroDocumentosDoPortal(),
+    },
+    select: { id: true, nome: true, filename: true, mimeType: true, requestedBy: true, criadoEm: true },
+  });
+
+  if (logs.length === 0 && avulsos.length === 0) return [];
+
+  // Resolve documentos e nomes de quem moveu ou anexou, em lote
+  const userIds = [...logs.map((l) => l.changedBy), ...avulsos.map((d) => d.requestedBy)].filter((u): u is string => !!u);
 
   const [docs, users] = await Promise.all([
     docIds.length
@@ -3391,15 +3413,25 @@ async listStatusEvidences(user: any, leadId: string) {
   const docMap = new Map(docs.map((d) => [d.id, d] as const));
   const userMap = new Map(users.map((u) => [u.id, u.apelido || u.nome] as const));
 
-  return logs.map((l) => ({
+  const dosStatus = logs.map((l) => ({
     id: l.id,
     fromStage: l.fromStage,
-    toStage: l.toStage,
+    toStage: l.toStage as string | null,
     motivo: l.motivo,
     changedByName: l.changedBy ? userMap.get(l.changedBy) ?? null : null,
     createdAt: l.createdAt,
     document: l.evidenceDocumentId ? docMap.get(l.evidenceDocumentId) ?? null : null,
   }));
+  const semStatus = avulsos.map(({ requestedBy, criadoEm, ...document }) => ({
+    id: document.id,
+    fromStage: null,
+    toStage: null,
+    motivo: null,
+    changedByName: requestedBy ? userMap.get(requestedBy) ?? null : null,
+    createdAt: criadoEm,
+    document,
+  }));
+  return [...dosStatus, ...semStatus].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 /**
@@ -3613,6 +3645,8 @@ async listTransitions(user: any, leadId: string) {
     }
 
 const text = this.pickMessage(input);
+// Conteúdo sigiloso (ex.: código de acesso) vai ao WhatsApp, mas não fica legível no histórico
+const textoHistorico: string = typeof input?.textoHistorico === 'string' ? input.textoHistorico : text;
 
 const aiAssistancePercentRaw =
   typeof input?.aiAssistancePercent === 'number'
@@ -3662,7 +3696,7 @@ const aiAssistanceLabel =
               to: toPhone,
               sessionId: activeSessionId,
               type: 'text',
-              message: text,
+              message: textoHistorico,
               error: sendErr?.message || String(sendErr),
               aiAssistancePercent,
               aiAssistanceLabel,
@@ -3684,9 +3718,9 @@ const aiAssistanceLabel =
             sessionId: activeSessionId,
             remoteJid: sent?.jid ?? null,
             type: 'text',
-            text,
-            message: text,
-            body: text,
+            text: textoHistorico,
+            message: textoHistorico,
+            body: textoHistorico,
             aiAssistancePercent,
             aiAssistanceLabel,
             enviadoPorNome: aiAssistancePercent < 100 ? (user.nome ?? null) : null,
@@ -3720,7 +3754,7 @@ const aiAssistanceLabel =
           payloadRaw: {
             to: toPhone,
             type: 'text',
-            message: text,
+            message: textoHistorico,
             error: sendErr?.message || String(sendErr),
             aiAssistancePercent,
             aiAssistanceLabel,
@@ -3745,9 +3779,9 @@ const aiAssistanceLabel =
         payloadRaw: {
           to: result.to,
           type: 'text',
-          text: { body: text },
-          message: text,
-          body: text,
+          text: { body: textoHistorico },
+          message: textoHistorico,
+          body: textoHistorico,
           messageId,
           metaResponse: result.metaResponse,
           aiAssistancePercent,
@@ -4011,6 +4045,13 @@ const aiAssistanceLabel =
     }
     const existing = await (this.prisma as any).leadParticipante.findFirst({ where: { id: partId, leadId, tenantId } });
     if (!existing) throw new NotFoundException('Participante não encontrado neste lead');
+    // Trocou o CPF: derruba o portal da família que a pessoa tinha aberto
+    if (updateData.cpf !== undefined && updateData.cpf !== existing.cpf) {
+      await this.prisma.preOcupacaoFamiliaSession.updateMany({
+        where: { participanteId: partId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
     return (this.prisma as any).leadParticipante.update({
       where: { id: partId },
       data: updateData,
