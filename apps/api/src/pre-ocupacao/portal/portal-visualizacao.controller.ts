@@ -2,8 +2,9 @@ import { Controller, ForbiddenException, Param, Post, Request, UseGuards } from 
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { AddonGuard, RequiresAddon } from '../../auth/plan.guard';
 import { PortalAuthService } from './portal-auth.service';
+import { ipDoCliente } from './ip-do-cliente.util';
 
-/** Lado do CRM: o dono da conta abre o portal no lugar da família, só para ver. */
+/** Lado do CRM: ações da equipe sobre o acesso da família ao portal. */
 @UseGuards(JwtAuthGuard, AddonGuard)
 @RequiresAddon('PRE_OCUPACAO')
 @Controller('pre-ocupacao')
@@ -13,6 +14,12 @@ export class PortalVisualizacaoController {
   @Post('familias/:familiaId/ver-portal')
   verPortal(@Request() req: any, @Param('familiaId') familiaId: string) {
     if (req.user?.role !== 'OWNER') throw new ForbiddenException('Acesso restrito ao OWNER do tenant.');
-    return this.auth.visualizarComo(req.user.tenantId, familiaId, req.user.id, req.ip);
+    return this.auth.visualizarComo(req.user.tenantId, familiaId, req.user.id, ipDoCliente(req));
+  }
+
+  @Post('familias/:familiaId/liberar-codigos')
+  liberarCodigos(@Request() req: any, @Param('familiaId') familiaId: string) {
+    if (req.user?.role === 'PARTNER') throw new ForbiddenException('Seu perfil não pode liberar códigos.');
+    return this.auth.liberarCodigos(req.user.tenantId, familiaId, req.user.id, ipDoCliente(req));
   }
 }

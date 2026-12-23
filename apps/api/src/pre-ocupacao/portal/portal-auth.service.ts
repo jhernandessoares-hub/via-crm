@@ -1,14 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import type { Prisma } from '@prisma/client';
 import { randomInt, randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { Logger } from '../../logger';
 import { isValidWhatsappNumber, normalizePhoneBR } from '../../common/phone.util';
+import { isValidCPF } from '../../leads/cpf.util';
 import type { LeadsService } from '../../leads/leads.service';
 import { hashConviteToken } from '../pre-ocupacao-convite-token.util';
 import { FamiliaPortalRequestContext, quemEntrou } from './familia-auth.guard';
+import { PortalAlertaService } from './portal-alerta.service';
 
 const MINUTO = 60_000;
 export const SESSAO_MS = 3 * 60 * MINUTO;
@@ -18,6 +21,9 @@ const CODIGO_VALIDADE_MS = 10 * MINUTO;
 const CODIGO_INTERVALO_MS = MINUTO;
 const CODIGO_MAX_TENTATIVAS = 5;
 const CODIGO_MAX_ENVIOS_DIA = 12;
+/** Somando todas as famílias: todos saem pelo mesmo número, um por vez. */
+const CODIGO_MAX_ENVIOS_MINUTO = 15;
+const ENVIO_ESPERA_MS = 20_000;
 /** CPFs fora do cadastro por endereço de rede, em 15 minutos. */
 const CPF_MAX_ERROS = 20;
 
@@ -35,11 +41,24 @@ function cpfDeTeste(): string | null {
   return digitos(process.env.PORTAL_TESTE_CPF) || null;
 }
 
+/** Espera até `ms`; depois disso devolve false e o envio segue sozinho. */
+async function noPrazo(envio: Promise<unknown>, ms: number): Promise<boolean> {
+  envio.catch(() => undefined);
+  let relogio: NodeJS.Timeout | undefined;
+  const fim = new Promise<false>((r) => (relogio = setTimeout(() => r(false), ms)));
+  try {
+    return await Promise.race([envio.then(() => true as const), fim]);
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
+type ResultadoDoPedido = { motivo: 'LIMITE' } | { motivo: 'CHEIO' } | { motivo?: undefined; pedidoId: string; codigo?: string };
 /** Sem `participanteId`, é o titular do lead. */
 type Destino = { familiaId: string; tenantId: string; leadId: string; participanteId?: string | null };
 type Pessoa = Destino & { nome: string };
 /** `telefone` vem mascarado: a pessoa precisa reconhecer o número, não lê-lo inteiro. */
-type PedidoDeCodigo = { pedidoId: string; nome: string; telefone: string };
+type PedidoDeCodigo = { pedidoId: string; nome: string; telefone: string; demorou?: true };
 
 /**
  * Acesso da família: CPF de quem está no lead + código no WhatsApp principal dele. Cada pedido de código cria uma
@@ -55,6 +74,7 @@ export class PortalAuthService {
     private readonly jwt: JwtService,
     private readonly audit: AuditService,
     private readonly moduleRef: ModuleRef,
+    private readonly alerta: PortalAlertaService,
   ) {}
 
   /** Import tardio pelo mesmo motivo de `AtividadesService.getLeadsService` (Baileys é ESM). */
@@ -82,6 +102,8 @@ export class PortalAuthService {
 
     const achadas = await this.pessoasDoCpf(tenantId, cpf);
     if (achadas.length !== 1) {
+      // Dígito verificador errado é erro de digitação: avisa, mas não conta para o bloqueio da rede
+      const digitouErrado = !achadas.length && !isValidCPF(cpf);
       await this.audit.log({
         tenantId,
         action: 'PORTAL_FAMILIA_LOGIN_FAILED',
@@ -89,14 +111,16 @@ export class PortalAuthService {
         ipAddress,
         metadata: {
           cpf: maskCpf(cpf),
-          motivo: achadas.length ? 'CPF_DUPLICADO' : 'CPF_NAO_ENCONTRADO',
+          motivo: achadas.length ? 'CPF_DUPLICADO' : digitouErrado ? 'CPF_INVALIDO' : 'CPF_NAO_ENCONTRADO',
           familiaIds: achadas.map((f) => f.familiaId),
         },
       });
       throw new BadRequestException(
         achadas.length
           ? 'Este CPF está em mais de um cadastro. Fale com a equipe de atendimento.'
-          : 'Este CPF não está no cadastro. Confira os números ou fale com a equipe de atendimento.',
+          : digitouErrado
+            ? 'Este CPF não existe. Confira os números e digite de novo.'
+            : 'Este CPF não está no cadastro. Confira os números ou fale com a equipe de atendimento.',
       );
     }
     return this.pedir(achadas[0], ipAddress);
@@ -119,16 +143,22 @@ export class PortalAuthService {
     const pedido = await this.criarPedido(d, digitos(lead?.cpf) === cpfDeTeste());
     if (pedido.motivo === 'LIMITE') {
       await this.registrar(d, 'PORTAL_FAMILIA_LOGIN_FAILED', { motivo: 'LIMITE_DIARIO' }, ipAddress);
-      throw new BadRequestException('Muitos códigos pedidos hoje. Tente amanhã ou fale com a equipe de atendimento.');
+      throw new BadRequestException('Muitos códigos pedidos hoje. Fale com a equipe de atendimento para liberar, ou tente amanhã.');
     }
-    if (pedido.codigo) {
-      try {
-        await this.enviar(d, pedido.pedidoId, pedido.codigo, ipAddress);
-      } catch {
-        throw new BadRequestException('Não conseguimos enviar o código agora. Tente de novo ou fale com a equipe de atendimento.');
-      }
+    if (pedido.motivo === 'CHEIO') {
+      throw new BadRequestException('Muita gente está entrando agora. Aguarde 2 minutos e peça o código de novo.');
     }
-    return { pedidoId: pedido.pedidoId, nome: d.nome, telefone: `(${telefone.slice(2, 4)}) •••••-${telefone.slice(-4)}` };
+    const resposta = { pedidoId: pedido.pedidoId, nome: d.nome, telefone: `(${telefone.slice(2, 4)}) •••••-${telefone.slice(-4)}` };
+    if (!pedido.codigo) return resposta;
+    try {
+      const saiu = await noPrazo(this.enviar(d, pedido.pedidoId, pedido.codigo, ipAddress), ENVIO_ESPERA_MS);
+      if (saiu) return resposta;
+    } catch {
+      throw new BadRequestException('Não conseguimos enviar o código agora. Tente de novo ou fale com a equipe de atendimento.');
+    }
+    // O pedido continua valendo: a mensagem ainda pode sair
+    void this.alerta.falhou(d.tenantId);
+    return { ...resposta, demorou: true };
   }
 
   private async barrarVarredura(tenantId: string, ipAddress?: string) {
@@ -259,6 +289,24 @@ export class PortalAuthService {
     return { slug: site.slug, token };
   }
 
+  /** A equipe zera a conta diária: sem isso, um estranho com o CPF deixaria a família de fora por 24 horas. */
+  async liberarCodigos(tenantId: string, familiaId: string, userId: string, ipAddress?: string) {
+    const { count } = await this.prisma.preOcupacaoFamilia.updateMany({
+      where: { id: familiaId, tenantId, status: 'ATIVA' },
+      data: { codigosLiberadosEm: new Date() },
+    });
+    if (!count) throw new NotFoundException('Família não encontrada ou sem acesso ativo ao portal.');
+    await this.audit.log({
+      tenantId,
+      userId,
+      action: 'PORTAL_FAMILIA_CODIGOS_LIBERADOS',
+      resourceType: 'PreOcupacaoFamilia',
+      resourceId: familiaId,
+      ipAddress,
+    });
+    return { ok: true };
+  }
+
   async logout(jti: string) {
     await this.prisma.preOcupacaoFamiliaSession.updateMany({
       where: { jti, revokedAt: null },
@@ -282,12 +330,30 @@ export class PortalAuthService {
     };
   }
 
+  /** Confere os limites e cria o pedido num passo só: a trava impede que pedidos simultâneos passem juntos. */
   private async criarPedido(
     d: Destino,
     teste: boolean,
-  ): Promise<{ motivo: 'LIMITE' } | { motivo?: undefined; pedidoId: string; codigo?: string }> {
+  ): Promise<ResultadoDoPedido> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`portal-codigo:${d.tenantId}`}))`;
+        return this.criarPedidoNaTrava(tx, d, teste);
+      });
+    } catch (e: any) {
+      // P2028: a fila da trava passou do tempo da transação
+      if (e?.code === 'P2028') return { motivo: 'CHEIO' };
+      throw e;
+    }
+  }
+
+  private async criarPedidoNaTrava(
+    tx: Prisma.TransactionClient,
+    d: Destino,
+    teste: boolean,
+  ): Promise<ResultadoDoPedido> {
     const agora = new Date();
-    const recentes = await this.prisma.preOcupacaoFamiliaSession.findMany({
+    const recentes = await tx.preOcupacaoFamiliaSession.findMany({
       where: { familiaId: d.familiaId, codigoEnviadoEm: { gte: new Date(agora.getTime() - 24 * 60 * MINUTO) } },
       orderBy: { codigoEnviadoEm: 'desc' },
       select: { jti: true, codigoEnviadoEm: true, codigoHash: true, revokedAt: true, participanteId: true },
@@ -302,12 +368,23 @@ export class PortalAuthService {
     ) {
       return { pedidoId: ultimo.jti };
     }
-    if (!teste && recentes.length >= CODIGO_MAX_ENVIOS_DIA) return { motivo: 'LIMITE' };
+    if (!teste) {
+      const familia = await tx.preOcupacaoFamilia.findUnique({
+        where: { id: d.familiaId },
+        select: { codigosLiberadosEm: true },
+      });
+      const desde = familia?.codigosLiberadosEm?.getTime() ?? 0;
+      if (recentes.filter((r) => r.codigoEnviadoEm!.getTime() > desde).length >= CODIGO_MAX_ENVIOS_DIA) return { motivo: 'LIMITE' };
+      const noMinuto = await tx.preOcupacaoFamiliaSession.count({
+        where: { codigoEnviadoEm: { gte: new Date(agora.getTime() - MINUTO) }, familia: { tenantId: d.tenantId } },
+      });
+      if (noMinuto >= CODIGO_MAX_ENVIOS_MINUTO) return { motivo: 'CHEIO' };
+    }
 
     const pedidoId = randomUUID();
     const codigo = teste ? CODIGO_DE_TESTE : String(randomInt(0, 1_000_000)).padStart(6, '0');
     const expira = new Date(agora.getTime() + CODIGO_VALIDADE_MS);
-    await this.prisma.preOcupacaoFamiliaSession.create({
+    await tx.preOcupacaoFamiliaSession.create({
       data: {
         jti: pedidoId,
         familiaId: d.familiaId,
@@ -338,8 +415,11 @@ export class PortalAuthService {
       this.logger.error(`Falha ao enviar código do portal: familia=${d.familiaId} erro=${e?.message}`);
       // Código que não saiu não conta no limite diário nem segura o próximo pedido
       await this.prisma.preOcupacaoFamiliaSession.deleteMany({ where: { jti: pedidoId, liberadoAte: null } });
+      await this.registrar(d, 'PORTAL_FAMILIA_CODIGO_FALHOU', { erro: String(e?.message ?? e).slice(0, 200) }, ipAddress);
+      void this.alerta.falhou(d.tenantId);
       throw e;
     }
+    void this.alerta.enviou(d.tenantId).catch((e: any) => this.logger.error(`Falha no alerta do portal: ${e?.message}`));
     await this.registrar(d, 'PORTAL_FAMILIA_CODIGO_ENVIADO', {}, ipAddress);
   }
 

@@ -76,7 +76,9 @@ export default function PortalFamiliaLoginPage() {
             <div role="status" className="space-y-2">
               <p className="text-xl font-bold">Olá, {pedido.nome}!</p>
               <p className="text-base">
-                Enviamos o código para o WhatsApp <strong className="whitespace-nowrap">{pedido.telefone}</strong>. Ele vale por 10 minutos.
+                {pedido.demorou ? "O WhatsApp está demorando. O código vai para" : "Enviamos o código para o WhatsApp"}{" "}
+                <strong className="whitespace-nowrap">{pedido.telefone}</strong>.{" "}
+                {pedido.demorou ? "Se não chegar em 1 minuto, peça outro." : "Ele vale por 10 minutos."}
               </p>
             </div>
             <ConfirmarCodigo

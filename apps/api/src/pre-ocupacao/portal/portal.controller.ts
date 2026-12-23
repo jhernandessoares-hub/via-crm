@@ -5,11 +5,9 @@ import { FamiliaAuthGuard } from './familia-auth.guard';
 import { MinicursosService } from '../minicursos.service';
 import { PortalInscritoService } from './portal-inscrito.service';
 import { PortalAuthService } from './portal-auth.service';
-import { PortalLoginThrottlerGuard } from './portal-login-throttler.guard';
+import { LimitePorCpfGuard, LimitePorPedidoGuard, LimitePorRedeGuard } from './portal-login-throttler.guard';
+import { ipDoCliente } from './ip-do-cliente.util';
 import { PortalDemandasService } from './portal-demandas.service';
-
-/** O proxy do Railway informa o endereço real em X-Real-IP; `req.ip` seria o do próprio proxy. */
-const ipDoCliente = (req: any): string => String(req.headers['x-real-ip'] || req.ip);
 
 @Controller('pre-ocupacao-portal')
 export class PortalController {
@@ -20,14 +18,14 @@ export class PortalController {
     private readonly inscrito: PortalInscritoService,
   ) {}
 
-  @UseGuards(PortalLoginThrottlerGuard)
+  @UseGuards(LimitePorRedeGuard, LimitePorCpfGuard)
   @Throttle({ auth: { ttl: 900_000, limit: 10 } })
   @Post(':slug/login/codigo')
   pedirCodigo(@Request() req: any, @Param('slug') slug: string, @Body('cpf') cpf: unknown) {
     return this.auth.pedirCodigo(slug, cpf, ipDoCliente(req));
   }
 
-  @UseGuards(PortalLoginThrottlerGuard)
+  @UseGuards(LimitePorPedidoGuard)
   @Throttle({ auth: { ttl: 900_000, limit: 10 } })
   @Post(':slug/login/confirmar')
   confirmarCodigo(
@@ -43,7 +41,7 @@ export class PortalController {
   @UseGuards(FamiliaAuthGuard)
   @Post('renovar')
   renovar(@Request() req: any) {
-    return this.auth.pedirRenovacao(req.familia, req.ip);
+    return this.auth.pedirRenovacao(req.familia, ipDoCliente(req));
   }
 
   @UseGuards(FamiliaAuthGuard)
@@ -104,7 +102,7 @@ export class PortalController {
   @UseGuards(FamiliaAuthGuard)
   @Get('documentos/:id/arquivo')
   async abrirDocumento(@Request() req: any, @Param('id') id: string, @Query('baixar') baixar?: string) {
-    const f = await this.inscrito.abrirDocumento(req.familia, id, req.ip, baixar === '1');
+    const f = await this.inscrito.abrirDocumento(req.familia, id, ipDoCliente(req), baixar === '1');
     return new StreamableFile(f.stream, { type: f.mimeType });
   }
 

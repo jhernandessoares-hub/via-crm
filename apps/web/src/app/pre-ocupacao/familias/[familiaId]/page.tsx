@@ -10,7 +10,7 @@ import { apiFetch } from "@/lib/api";
 import { formatLeadNumber } from "@/lib/format-lead-number";
 import { maskPhone } from "@/lib/format";
 import { useSP9Guard } from "../../_lib/useSP9Guard";
-import { useIsOwner } from "../../_lib/useIsOwner";
+import { usePerfil } from "../../_lib/useIsOwner";
 import {
   ACOMPANHAMENTO_LABEL,
   CATEGORIA_LABEL,
@@ -87,7 +87,8 @@ type Detalhe = {
 
 export default function FamiliaDetalhePage() {
   const guard = useSP9Guard();
-  const isOwner = useIsOwner();
+  const perfil = usePerfil();
+  const isOwner = perfil === "OWNER";
   const router = useRouter();
   const params = useParams();
   const familiaId = params?.familiaId as string;
@@ -100,6 +101,8 @@ export default function FamiliaDetalhePage() {
   const [registrarOpen, setRegistrarOpen] = useState(false);
   const [abrindoPortal, setAbrindoPortal] = useState(false);
   const [erroPortal, setErroPortal] = useState<string | null>(null);
+  const [liberando, setLiberando] = useState(false);
+  const [liberado, setLiberado] = useState(false);
   const [questionarios, setQuestionarios] = useState<QuestionarioFamilia[]>([]);
 
   useEffect(() => {
@@ -148,6 +151,20 @@ export default function FamiliaDetalhePage() {
       setErroPortal(e instanceof Error ? e.message : "Não foi possível abrir o portal.");
     } finally {
       setAbrindoPortal(false);
+    }
+  }
+
+  async function liberarCodigos() {
+    setLiberando(true);
+    setErroPortal(null);
+    setLiberado(false);
+    try {
+      await apiFetch(`/pre-ocupacao/familias/${familiaId}/liberar-codigos`, { method: "POST" });
+      setLiberado(true);
+    } catch (e) {
+      setErroPortal(e instanceof Error ? e.message : "Não foi possível liberar os códigos.");
+    } finally {
+      setLiberando(false);
     }
   }
 
@@ -231,6 +248,17 @@ export default function FamiliaDetalhePage() {
                       {abrindoPortal ? "Abrindo..." : "Ver portal como esta família"}
                     </button>
                   )}
+                  {perfil && perfil !== "PARTNER" && data.familia.status === "ATIVA" && (
+                    <button
+                      onClick={liberarCodigos}
+                      disabled={liberando}
+                      title="Use quando o portal disser à família que ela pediu códigos demais hoje."
+                      className="px-4 py-2 rounded-lg text-sm font-medium border disabled:opacity-50"
+                      style={{ borderColor: "var(--via-teal, #1D9E75)", color: "var(--via-teal, #1D9E75)" }}
+                    >
+                      {liberando ? "Liberando..." : "Liberar novos códigos do portal"}
+                    </button>
+                  )}
                   <Link
                     href={`/leads/${data.familia.leadId}`}
                     className="inline-block px-4 py-2 rounded-lg text-sm font-medium"
@@ -242,6 +270,11 @@ export default function FamiliaDetalhePage() {
                     →
                   </Link>
                 </div>
+                {liberado && (
+                  <p role="status" className="mt-2 text-sm" style={{ color: "var(--via-teal, #1D9E75)" }}>
+                    Pronto. A família já pode pedir novos códigos.
+                  </p>
+                )}
                 {erroPortal && <p role="alert" className="mt-2 text-sm" style={{ color: "#dc2626" }}>{erroPortal}</p>}
               </CardBody>
             </Card>

@@ -9,13 +9,18 @@ import { useEffect, useState } from "react";
  * A API também bloqueia — isto é só a camada de tela.
  */
 export function useIsOwner(): boolean {
-  const [isOwner, setIsOwner] = useState(false);
+  return usePerfil() === "OWNER";
+}
+
+/** Perfil de quem está logado; null até ler o navegador. */
+export function usePerfil(): string | null {
+  const [perfil, setPerfil] = useState<string | null>(null);
   useEffect(() => {
     try {
-      setIsOwner(JSON.parse(localStorage.getItem("user") || "{}")?.role === "OWNER");
+      setPerfil(JSON.parse(localStorage.getItem("user") || "{}")?.role ?? null);
     } catch {
-      setIsOwner(false);
+      setPerfil(null);
     }
   }, []);
-  return isOwner;
+  return perfil;
 }
