@@ -1,6 +1,13 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DemandasService } from '../demandas.service';
+
+/**
+ * Solicitações desligadas no portal: a mesma tabela guarda os atendimentos registrados pela
+ * equipe, com anotações internas sobre a família. Antes de religar (junto com
+ * MOSTRAR_SOLICITACOES, no web), separar o que a família pode ver, inclusive nos andamentos.
+ */
+const SOLICITACOES_NO_PORTAL: boolean = false;
 
 /**
  * Camada de ownership sobre DemandasService — a família só pode ver/criar/responder
@@ -14,6 +21,7 @@ export class PortalDemandasService {
   ) {}
 
   async listarMinhas(tenantId: string, familiaId: string) {
+    if (!SOLICITACOES_NO_PORTAL) return [];
     return this.prisma.preOcupacaoOcorrencia.findMany({
       where: { tenantId, familiaId },
       include: { anexos: true },
@@ -21,7 +29,14 @@ export class PortalDemandasService {
     });
   }
 
+  private exigirLigado() {
+    if (!SOLICITACOES_NO_PORTAL) {
+      throw new NotFoundException('Solicitações indisponíveis no portal. Fale com a nossa equipe pelo WhatsApp.');
+    }
+  }
+
   private async assertOwnership(tenantId: string, familiaId: string, id: string) {
+    this.exigirLigado();
     const ocorrencia = await this.demandas.detalhe(tenantId, id);
     if (ocorrencia.familiaId !== familiaId) {
       throw new ForbiddenException('Você não tem acesso a esta demanda.');
@@ -41,6 +56,7 @@ export class PortalDemandasService {
     autor: string,
     body: { tipo: string; tituloPersonalizado?: string; local?: string; localDescricao?: string; observacoes?: string },
   ) {
+    this.exigirLigado();
     return this.demandas.criar(tenantId, { ...body, familiaId, origem: 'PORTAL_FAMILIA' }, autor);
   }
 

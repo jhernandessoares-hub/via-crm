@@ -204,6 +204,12 @@ export type PortalMinicursoResultado = {
  */
 export const MOSTRAR_PRESENCAS: boolean = false;
 
+/**
+ * Solicitações fora do portal: a lista trazia também os atendimentos registrados pela equipe,
+ * com anotações internas. O servidor também bloqueia (PortalDemandasService, na API).
+ */
+export const MOSTRAR_SOLICITACOES: boolean = false;
+
 export type PortalReuniao = {
   id: string;
   titulo: string;

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ReactNode, createContext, startTransition, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CalendarCheck, ChevronLeft, FolderOpen, Home, LogOut, Menu, MessageSquare, X } from "lucide-react";
-import { MOSTRAR_PRESENCAS, emVisualizacao, getPortalToken, portalLogout, portalMe } from "@/lib/portal-familia.service";
+import { MOSTRAR_PRESENCAS, MOSTRAR_SOLICITACOES, emVisualizacao, getPortalToken, portalLogout, portalMe } from "@/lib/portal-familia.service";
 import { useAcessibilidade } from "./Acessibilidade";
 import { TempoDeAcesso } from "./TempoDeAcesso";
 
@@ -102,12 +102,20 @@ export function PortalShell({
   // No domínio próprio do site o caminho visível pode vir sem /s/<slug>
   const atual = pathname.replace(/^\/s\/[^/]+/, "");
   const em = (...p: string[]) => p.some((x) => atual === `/portal${x}` || atual.startsWith(`/portal${x}/`));
+  const emSolicitacoes = em("/solicitacoes", "/nova", "/demandas");
+  const escondida = emSolicitacoes && !MOSTRAR_SOLICITACOES;
+  useEffect(() => {
+    if (escondida) startTransition(() => router.replace(base));
+  }, [escondida, router, base]);
+
   const itens: Item[] = [
     { href: base, rotulo: "Início", icone: Home, ativo: atual === "/portal" },
     ...(MOSTRAR_PRESENCAS
       ? [{ href: `${base}/presencas`, rotulo: "Presenças em reuniões", icone: CalendarCheck, ativo: em("/presencas", "/minicursos") }]
       : []),
-    { href: `${base}/solicitacoes`, rotulo: "Minhas solicitações", icone: MessageSquare, ativo: em("/solicitacoes", "/nova", "/demandas") },
+    ...(MOSTRAR_SOLICITACOES
+      ? [{ href: `${base}/solicitacoes`, rotulo: "Minhas solicitações", icone: MessageSquare, ativo: emSolicitacoes }]
+      : []),
     { href: `${base}/informacoes`, rotulo: "Meus documentos e informações", icone: FolderOpen, ativo: em("/informacoes", "/documentos") },
   ];
 
@@ -119,7 +127,7 @@ export function PortalShell({
     );
   }
 
-  if (nome === null) {
+  if (nome === null || escondida) {
     return (
       <div style={tema} className={`${classe} flex min-h-screen items-center justify-center bg-[var(--p-fundo)] text-base text-[var(--p-suave)]`}>
         {semConexao ? (
