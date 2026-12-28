@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { CalendarCheck, FolderOpen, MessageSquare } from "lucide-react";
-import { MOSTRAR_PRESENCAS, PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
+import { MOSTRAR_PRESENCAS, MOSTRAR_SOLICITACOES, PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
 import { Aviso, PortalShell, cartao, usePortalFamilia } from "./_components/PortalShell";
 import { CartaoReuniao } from "./_components/Reunioes";
 
@@ -26,7 +26,7 @@ function Inicio({ slug }: { slug: string }) {
 
   useEffect(() => {
     portalReunioes(slug).then(setReunioes).catch(() => setErro(true));
-    portalListarDemandas(slug).then(setDemandas).catch(() => undefined);
+    if (MOSTRAR_SOLICITACOES) portalListarDemandas(slug).then(setDemandas).catch(() => undefined);
   }, [slug]);
 
   const faltas = MOSTRAR_PRESENCAS ? (reunioes ?? []).filter((r) => r.situacao === "FALTOU") : [];
@@ -39,7 +39,9 @@ function Inicio({ slug }: { slug: string }) {
     ...(MOSTRAR_PRESENCAS
       ? [{ href: `${base}/presencas`, icone: CalendarCheck, titulo: "Presenças em reuniões", texto: "Veja todas as reuniões, se sua presença foi registrada e faça a reposição online das que perdeu." }]
       : []),
-    { href: `${base}/solicitacoes`, icone: MessageSquare, titulo: "Minhas solicitações", texto: "Tire dúvidas, faça pedidos e acompanhe as respostas da equipe." },
+    ...(MOSTRAR_SOLICITACOES
+      ? [{ href: `${base}/solicitacoes`, icone: MessageSquare, titulo: "Minhas solicitações", texto: "Tire dúvidas, faça pedidos e acompanhe as respostas da equipe." }]
+      : []),
     { href: `${base}/informacoes`, icone: FolderOpen, titulo: "Meus documentos e informações", texto: "Seu apartamento, seu cadastro, quem participa do contrato e seus documentos." },
   ];
 
@@ -51,7 +53,8 @@ function Inicio({ slug }: { slug: string }) {
         <p className="mt-3 max-w-3xl text-lg leading-relaxed text-[var(--p-texto)]">
           Este é o seu espaço junto à equipe do trabalho social do SIM José Bonifácio. Aqui você{" "}
           {MOSTRAR_PRESENCAS && "acompanha as reuniões, repõe as que perdeu sem sair de casa, "}
-          fala com a equipe e consulta seu cadastro, seu apartamento e seus documentos.
+          {MOSTRAR_SOLICITACOES && "fala com a equipe e "}
+          consulta seu cadastro, seu apartamento e seus documentos.
         </p>
       </section>
 

@@ -185,7 +185,7 @@ export default function PortalDocumentosInformacoesPage() {
           </section>
 
           <p className="text-lg text-[var(--p-texto)]">
-            Encontrou algum dado errado? Abra uma solicitação em <strong>Minhas solicitações</strong>.
+            Encontrou algum dado errado? Fale com a nossa equipe pelo WhatsApp.
           </p>
         </>
       )}
