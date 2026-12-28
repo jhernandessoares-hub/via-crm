@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { apiFetch } from "@/lib/api";
 import { useSP9Guard } from "../_lib/useSP9Guard";
 import { usePodeLancar } from "../_lib/usePodeLancar";
-import { CATEGORIA_OPTIONS, formatDate, formatDateTime } from "../_lib/constants";
+import { CATEGORIA_OPTIONS, formatDate } from "../_lib/constants";
 import { ColarLista } from "../_lib/ColarLista";
 import { FamiliaLista } from "../_lib/casar-lista";
 import { QuadroPresenca } from "./QuadroPresenca";
@@ -26,6 +26,8 @@ type Atividade = {
   reposicoes: number;
   semLancamento: number;
 };
+
+const horario = (v: string) => new Date(v).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 function Numero({ valor, rotulo, cor }: { valor: number; rotulo: string; cor: string }) {
   return (
@@ -130,14 +132,12 @@ export default function AtividadesPage() {
                   onClick={() => startTransition(() => router.push(`/pre-ocupacao/calendario/${s.id}`))}
                 >
                   <CardBody className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="font-medium" style={{ color: "var(--shell-text)" }}>
-                        {formatDate(s.dataAgendada)} · {s.titulo || s.categoriaLabel}
+                    <div className="min-w-0 flex-1 basis-80">
+                      <p className="text-lg font-semibold leading-snug" style={{ color: "var(--shell-text)" }}>
+                        {formatDate(s.dataAgendada)} · {s.categoriaLabel}
                       </p>
-                      <p className="text-xs mt-0.5" style={{ color: "var(--shell-subtext)" }}>
-                        {s.titulo ? `${s.categoriaLabel} · ` : ""}
-                        {formatDateTime(s.dataAgendada)}
-                        {s.local ? ` · ${s.local}` : ""}
+                      <p className="text-base mt-1" style={{ color: "var(--shell-text)" }}>
+                        {[s.titulo, horario(s.dataAgendada), s.local].filter(Boolean).join(" · ")}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-3 shrink-0">
