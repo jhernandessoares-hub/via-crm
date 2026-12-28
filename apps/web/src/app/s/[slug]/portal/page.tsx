@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { CalendarCheck, FolderOpen, MessageSquare } from "lucide-react";
-import { PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
+import { MOSTRAR_PRESENCAS, PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
 import { Aviso, PortalShell, cartao, usePortalFamilia } from "./_components/PortalShell";
 import { CartaoReuniao } from "./_components/Reunioes";
 
@@ -29,12 +29,16 @@ function Inicio({ slug }: { slug: string }) {
     portalListarDemandas(slug).then(setDemandas).catch(() => undefined);
   }, [slug]);
 
-  const faltas = (reunioes ?? []).filter((r) => r.situacao === "FALTOU");
+  const faltas = MOSTRAR_PRESENCAS ? (reunioes ?? []).filter((r) => r.situacao === "FALTOU") : [];
   const proxima = (reunioes ?? []).filter((r) => r.situacao === "AGENDADA").at(-1);
   const abertas = demandas.filter((d) => d.status === "ABERTA").length;
+  const temAtencao = MOSTRAR_PRESENCAS || abertas > 0;
+  const duasColunas = temAtencao || !!proxima;
 
   const secoes = [
-    { href: `${base}/presencas`, icone: CalendarCheck, titulo: "Presenças em reuniões", texto: "Veja todas as reuniões, se sua presença foi registrada e faça a reposição online das que perdeu." },
+    ...(MOSTRAR_PRESENCAS
+      ? [{ href: `${base}/presencas`, icone: CalendarCheck, titulo: "Presenças em reuniões", texto: "Veja todas as reuniões, se sua presença foi registrada e faça a reposição online das que perdeu." }]
+      : []),
     { href: `${base}/solicitacoes`, icone: MessageSquare, titulo: "Minhas solicitações", texto: "Tire dúvidas, faça pedidos e acompanhe as respostas da equipe." },
     { href: `${base}/informacoes`, icone: FolderOpen, titulo: "Meus documentos e informações", texto: "Seu apartamento, seu cadastro, quem participa do contrato e seus documentos." },
   ];
@@ -45,17 +49,20 @@ function Inicio({ slug }: { slug: string }) {
         <p className="text-base font-semibold text-[var(--p-destaque-forte)]">Boas-vindas ao Portal da Família</p>
         <h1 className="mt-1 text-3xl font-bold text-[var(--p-texto)]">Olá, {nome}!</h1>
         <p className="mt-3 max-w-3xl text-lg leading-relaxed text-[var(--p-texto)]">
-          Este é o seu espaço junto à equipe do trabalho social do SIM José Bonifácio. Aqui você acompanha as reuniões,
-          repõe as que perdeu sem sair de casa, fala com a equipe e consulta seu cadastro, seu apartamento e seus documentos.
+          Este é o seu espaço junto à equipe do trabalho social do SIM José Bonifácio. Aqui você{" "}
+          {MOSTRAR_PRESENCAS && "acompanha as reuniões, repõe as que perdeu sem sair de casa, "}
+          fala com a equipe e consulta seu cadastro, seu apartamento e seus documentos.
         </p>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-5">
+      <div className={duasColunas ? "grid gap-6 xl:grid-cols-5" : undefined}>
+        {duasColunas && (
         <div className="space-y-6 xl:col-span-3">
+          {temAtencao && (
           <section className="space-y-3">
             <h2 className="text-2xl font-semibold text-[var(--p-texto)]">O que precisa da sua atenção</h2>
-            {erro && <Aviso>Não foi possível carregar suas reuniões. Atualize a página.</Aviso>}
-            {reunioes && faltas.length === 0 && (
+            {MOSTRAR_PRESENCAS && erro && <Aviso>Não foi possível carregar suas reuniões. Atualize a página.</Aviso>}
+            {MOSTRAR_PRESENCAS && reunioes && faltas.length === 0 && (
               <div className={`${cartao} text-lg text-[var(--p-texto)]`}>
                 <span className="font-semibold text-emerald-800">Tudo em dia.</span> Você não tem reunião para repor.
               </div>
@@ -70,6 +77,7 @@ function Inicio({ slug }: { slug: string }) {
               </Link>
             )}
           </section>
+          )}
 
           {proxima && (
             <section className="space-y-3">
@@ -78,10 +86,11 @@ function Inicio({ slug }: { slug: string }) {
             </section>
           )}
         </div>
+        )}
 
-        <section className="space-y-3 xl:col-span-2">
+        <section className={duasColunas ? "space-y-3 xl:col-span-2" : "space-y-3"}>
           <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Para que serve este portal</h2>
-          <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-1">
+          <div className={duasColunas ? `grid gap-3 ${secoes.length > 2 ? "md:grid-cols-3" : "md:grid-cols-2"} xl:grid-cols-1` : "grid gap-3 md:grid-cols-2"}>
           {secoes.map(({ href, icone: Icone, titulo, texto }) => (
             <Link key={href} href={href} className={`${cartao} flex gap-4 transition hover:border-[var(--p-destaque)]`}>
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--p-ativo)] text-[var(--p-ativo-texto)]">

@@ -1,25 +1,32 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
-import { PortalReuniao, portalReunioes } from "@/lib/portal-familia.service";
+import { startTransition, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { MOSTRAR_PRESENCAS, PortalReuniao, portalReunioes } from "@/lib/portal-familia.service";
 import { Aviso, PortalShell, cartao } from "../_components/PortalShell";
 import { ListaReunioes } from "../_components/Reunioes";
 
 export default function PortalPresencasPage() {
   const { slug } = useParams<{ slug: string }>();
+  const router = useRouter();
   const [reunioes, setReunioes] = useState<PortalReuniao[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!MOSTRAR_PRESENCAS) {
+      startTransition(() => router.replace(`/s/${slug}/portal`));
+      return;
+    }
     portalReunioes(slug)
       .then(setReunioes)
       .catch((e: Error) => setErro(e.message));
-  }, [slug]);
+  }, [slug, router]);
 
   const conta = (s: PortalReuniao["situacao"]) => (reunioes ?? []).filter((r) => r.situacao === s).length;
   const proximas = (reunioes ?? []).filter((r) => r.situacao === "AGENDADA").reverse();
   const realizadas = (reunioes ?? []).filter((r) => r.situacao !== "AGENDADA");
+
+  if (!MOSTRAR_PRESENCAS) return null;
 
   return (
     <PortalShell slug={slug} titulo="Presenças em reuniões">

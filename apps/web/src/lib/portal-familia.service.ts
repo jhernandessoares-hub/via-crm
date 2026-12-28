@@ -198,6 +198,12 @@ export type PortalMinicursoResultado = {
   resultado: { perguntaId: string; correta: boolean; explicacao: string | null }[];
 };
 
+/**
+ * Presenças e faltas escondidas da família até a equipe terminar de lançar as listas.
+ * Trocar para true devolve o menu, a página e os avisos de falta.
+ */
+export const MOSTRAR_PRESENCAS: boolean = false;
+
 export type PortalReuniao = {
   id: string;
   titulo: string;
