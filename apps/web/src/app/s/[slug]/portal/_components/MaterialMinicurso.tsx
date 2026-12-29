@@ -64,12 +64,12 @@ export function MaterialMinicurso({
             className="aspect-video w-full rounded-xl border border-[var(--p-borda)] bg-white object-contain"
           />
           {slides[i + 1] && <link rel="prefetch" as="image" href={slides[i + 1]} />}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button onClick={() => ir(i - 1)} disabled={i === 0} className={passar}>
               <ChevronLeft className="h-5 w-5" aria-hidden />
               Voltar
             </button>
-            <p aria-live="polite" className="text-center text-base font-medium text-[var(--p-texto)]">
+            <p aria-live="polite" className="order-first w-full text-center sm:order-none sm:w-auto text-base font-medium text-[var(--p-texto)]">
               {i + 1} de {slides.length}
             </p>
             <button onClick={() => ir(i + 1)} disabled={i === slides.length - 1} className={passar}>
