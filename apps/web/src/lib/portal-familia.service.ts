@@ -201,12 +201,6 @@ export type PortalMinicursoResultado = {
 };
 
 /**
- * Presenças e faltas escondidas da família até a equipe terminar de lançar as listas.
- * Trocar para true devolve o menu, a página e os avisos de falta.
- */
-export const MOSTRAR_PRESENCAS: boolean = false;
-
-/**
  * Solicitações fora do portal: a lista trazia também os atendimentos registrados pela equipe,
  * com anotações internas. O servidor também bloqueia (PortalDemandasService, na API).
  */
@@ -219,7 +213,7 @@ export type PortalReuniao = {
   data: string;
   local: string | null;
   situacao: "PRESENTE" | "FALTOU" | "REPOSICAO" | "SEM_LANCAMENTO" | "AGENDADA";
-  minicurso: { id: string; concluidoEm: string | null } | null;
+  minicurso: { id: string; titulo: string; concluidoEm: string | null } | null;
 };
 
 export async function portalReunioes(slug: string): Promise<PortalReuniao[]> {
@@ -246,10 +240,6 @@ export type PortalInformacoes = {
 export type PortalDocumentos = {
   documentos: { id: string; nome: string; extensao: string | null; criadoEm: string }[];
 };
-
-export async function portalListarMinicursos(slug: string): Promise<PortalMinicursoResumo[]> {
-  return portalFetch(slug, `/pre-ocupacao-portal/minicursos`);
-}
 
 export async function portalAbrirMinicurso(slug: string, id: string): Promise<PortalMinicurso> {
   return portalFetch(slug, `/pre-ocupacao-portal/minicursos/${id}`);

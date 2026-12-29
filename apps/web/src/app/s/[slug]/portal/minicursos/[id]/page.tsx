@@ -6,7 +6,6 @@ import {
   PortalMinicurso,
   PortalMinicursoResultado,
   portalAbrirArquivo,
-  MOSTRAR_PRESENCAS,
   portalAbrirMinicurso,
   portalMarcarVisto,
   portalResponderMinicurso,
@@ -86,13 +85,13 @@ export default function PortalMinicursoPage() {
   const completo = !!curso && curso.perguntas.every((p) => respostas[p.id]);
 
   return (
-    <PortalShell slug={slug} titulo={curso?.titulo ?? "Conteúdo da reunião"} voltar={{ href: `/s/${slug}/portal/minicursos`, rotulo: "Minicursos" }}>
+    <PortalShell slug={slug} titulo={curso?.titulo ?? "Conteúdo da reunião"} voltar={{ href: `/s/${slug}/portal/minicursos`, rotulo: "Reuniões e minicursos" }}>
       {!curso && !erro && <p className="text-base text-[var(--p-suave)]">Carregando...</p>}
       {curso && (
         <>
           <div className="space-y-2">
             <p className="text-base text-[var(--p-suave)]">Reunião de {dataBr(curso.dataReuniao)}</p>
-            <SeloMinicurso curso={curso} />
+            <SeloMinicurso situacao={curso.presenca ?? "SEM_LANCAMENTO"} temMinicurso concluidoEm={curso.concluidoEm} />
             {curso.introducao && <p className="whitespace-pre-line text-base text-[var(--p-suave)]">{curso.introducao}</p>}
           </div>
 
@@ -183,7 +182,7 @@ export default function PortalMinicursoPage() {
                   }`}
                 >
                   {resultado.aprovado
-                    ? `Parabéns, você concluiu esta etapa!${MOSTRAR_PRESENCAS && resultado.reposicaoRegistrada ? " Sua falta nesta reunião foi reposta." : ""}`
+                    ? `Parabéns, você concluiu esta etapa!${resultado.reposicaoRegistrada ? " A reposição desta reunião foi registrada." : ""}`
                     : `Você acertou ${resultado.acertos} de ${resultado.total}. Corrija as marcadas e envie de novo.`}
                 </div>
               )}
