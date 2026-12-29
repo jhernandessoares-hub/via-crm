@@ -4,8 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { ReactNode, createContext, startTransition, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { CalendarCheck, ChevronLeft, FolderOpen, Home, LogOut, Menu, MessageSquare, X } from "lucide-react";
-import { MOSTRAR_PRESENCAS, MOSTRAR_SOLICITACOES, emVisualizacao, getPortalToken, portalLogout, portalMe } from "@/lib/portal-familia.service";
+import { ChevronLeft, CirclePlay, FolderOpen, Home, LogOut, Menu, MessageSquare, X } from "lucide-react";
+import { MOSTRAR_SOLICITACOES, emVisualizacao, getPortalToken, portalLogout, portalMe } from "@/lib/portal-familia.service";
 import { useAcessibilidade } from "./Acessibilidade";
 import { TempoDeAcesso } from "./TempoDeAcesso";
 
@@ -110,9 +110,7 @@ export function PortalShell({
 
   const itens: Item[] = [
     { href: base, rotulo: "Início", icone: Home, ativo: atual === "/portal" },
-    ...(MOSTRAR_PRESENCAS
-      ? [{ href: `${base}/presencas`, rotulo: "Presenças em reuniões", icone: CalendarCheck, ativo: em("/presencas", "/minicursos") }]
-      : []),
+    { href: `${base}/minicursos`, rotulo: "Reuniões e apresentações", icone: CirclePlay, ativo: em("/minicursos") },
     ...(MOSTRAR_SOLICITACOES
       ? [{ href: `${base}/solicitacoes`, rotulo: "Minhas solicitações", icone: MessageSquare, ativo: emSolicitacoes }]
       : []),

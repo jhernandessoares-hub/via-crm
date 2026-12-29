@@ -1,6 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { MinicursosService } from './minicursos.service';
-import { corrigirMinicurso, faltasParaPublicar, normalizarPerguntasMinicurso } from './minicurso.util';
+import { corrigirMinicurso, faltasParaPublicar, normalizarPerguntasMinicurso, ordenarSlides } from './minicurso.util';
 
 const perguntas = ['p1', 'p2', 'p3'].map((id) => ({
   id,
@@ -14,7 +14,7 @@ const perguntas = ['p1', 'p2', 'p3'].map((id) => ({
 }));
 const certas = { p1: 'p1-a', p2: 'p2-a', p3: 'p3-a' };
 
-function montar(opts: { progresso?: any; participante?: any; reposicoes?: number; status?: string } = {}) {
+function montar(opts: { progresso?: any; participante?: any; reposicoes?: number; status?: string; material?: any } = {}) {
   const minicurso = {
     id: 'm1',
     tenantId: 't1',
@@ -25,6 +25,7 @@ function montar(opts: { progresso?: any; participante?: any; reposicoes?: number
     perguntas,
     apresentacaoPublicId: 'pid',
     status: opts.status ?? 'PUBLICADO',
+    ...opts.material,
     atividade: {
       dataAgendada: new Date('2026-11-28T13:00:00Z'),
       participantes: opts.participante ? [opts.participante] : [],
@@ -72,6 +73,19 @@ describe('MinicursosService', () => {
     const { svc, tx } = montar();
     await expect(svc.responderDaFamilia('t1', 'f1', 'm1', certas)).rejects.toThrow(BadRequestException);
     expect(tx.preOcupacaoMinicursoTentativa.create).not.toHaveBeenCalled();
+  });
+
+  it('com vídeo ou slides também exige ver antes, e ver libera as perguntas', async () => {
+    const material = { apresentacaoPublicId: null, videoUrl: 'https://v.mp4', slides: ['https://1.jpg'] };
+    const { svc, prisma } = montar({ material });
+    await expect(svc.responderDaFamilia('t1', 'f1', 'm1', certas)).rejects.toThrow(BadRequestException);
+    expect(await svc.abrirDaFamilia('t1', 'f1', 'm1', true)).toMatchObject({
+      videoUrl: 'https://v.mp4', slides: ['https://1.jpg'], temApresentacao: false,
+    });
+    await svc.vistoDaFamilia('t1', 'f1', 'm1');
+    expect(prisma.preOcupacaoMinicursoProgresso.upsert.mock.calls[0][0].update.apresentacaoVistaEm).toBeInstanceOf(Date);
+    const visto1 = montar({ material, progresso: visto });
+    expect((await visto1.svc.responderDaFamilia('t1', 'f1', 'm1', certas)).aprovado).toBe(true);
   });
 
   it('com erro guarda a tentativa, mas não conclui nem repõe a falta', async () => {
@@ -132,12 +146,23 @@ describe('minicurso.util', () => {
   });
 
   it('lista o que falta para publicar', () => {
-    const ok = { titulo: 'T', explicacoes: [{ titulo: '', texto: 'x' }], perguntas, temApresentacao: true };
+    const ok = { titulo: 'T', explicacoes: [{ titulo: '', texto: 'x' }], perguntas, temApresentacao: true, temVideo: false, temSlides: false };
     expect(faltasParaPublicar(ok)).toEqual([]);
     expect(faltasParaPublicar({ ...ok, perguntas: perguntas.slice(0, 2) })).toHaveLength(1);
     expect(faltasParaPublicar({ ...ok, perguntas: [{ ...perguntas[0], corretaId: null }, ...perguntas.slice(1)] })).toEqual([
       'Pergunta 1: marque a resposta certa.',
     ]);
+  });
+
+  it('com vídeo dispensa o PDF e o texto; sem nenhum material não publica', () => {
+    const m = { titulo: 'x', explicacoes: [], perguntas, temApresentacao: false, temVideo: true, temSlides: false };
+    expect(faltasParaPublicar(m)).toEqual([]);
+    expect(faltasParaPublicar({ ...m, temVideo: false })).toHaveLength(2);
+  });
+
+  it('põe os slides na ordem do número', () => {
+    const nomes = ordenarSlides([{ originalname: 's10.jpg' }, { originalname: 's2.jpg' }, { originalname: 's01.jpg' }]);
+    expect(nomes.map((n) => n.originalname)).toEqual(['s01.jpg', 's2.jpg', 's10.jpg']);
   });
 
   it('recusa resposta faltando', () => {

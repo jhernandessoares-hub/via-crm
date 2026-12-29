@@ -19,6 +19,9 @@ type Minicurso = {
   explicacoes: Explicacao[];
   perguntas: Pergunta[];
   apresentacaoNome: string | null;
+  videoUrl: string | null;
+  videoNome: string | null;
+  slides: string[];
   status: "RASCUNHO" | "PUBLICADO";
 };
 type Tentativa = {
@@ -144,7 +147,7 @@ export function MinicursoCard({
   return (
     <Card className="mb-4">
       <CardHeader className="flex items-center justify-between gap-2">
-        <CardTitle>Minicurso da reunião</CardTitle>
+        <CardTitle>Apresentação da reunião</CardTitle>
         {m && (
           <Badge variant={m.status === "PUBLICADO" ? "success" : "neutral"}>
             {m.status === "PUBLICADO" ? "No ar no portal" : "Rascunho"}
@@ -158,10 +161,10 @@ export function MinicursoCard({
         {d && !m && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm" style={sub}>
-              Quem faltou faz o minicurso no portal e a reposição é registrada sozinha. Quem esteve na reunião também pode assistir.
+              Quem faltou vê a apresentação no portal, responde às perguntas e a reposição é registrada sozinha. Quem esteve na reunião também pode assistir.
             </p>
             {podeEditar && (
-              <button className={botao} style={verde} onClick={() => setEditando(true)}>Criar minicurso</button>
+              <button className={botao} style={verde} onClick={() => setEditando(true)}>Criar apresentação</button>
             )}
           </div>
         )}
@@ -171,18 +174,48 @@ export function MinicursoCard({
             <div>
               <p className="text-sm font-semibold" style={txt}>{m.titulo}</p>
               <p className="text-xs" style={sub}>
+                {m.videoUrl ? `Vídeo: ${m.videoNome ?? "anexado"}` : "Sem vídeo"} · {m.slides.length} slides ·{" "}
                 {m.explicacoes.length} {m.explicacoes.length === 1 ? "explicação" : "explicações"} · {m.perguntas.length} perguntas ·{" "}
-                {m.apresentacaoNome ? `Apresentação: ${m.apresentacaoNome}` : "Sem apresentação"}
+                {m.apresentacaoNome ? `PDF: ${m.apresentacaoNome}` : "Sem PDF"}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {m.apresentacaoNome && <button className={contorno} onClick={verApresentacao}>Ver apresentação</button>}
+              {m.videoUrl && <a className={contorno} href={m.videoUrl} target="_blank" rel="noreferrer">Ver vídeo</a>}
+              {m.apresentacaoNome && <button className={contorno} onClick={verApresentacao}>Ver PDF</button>}
               {podeEditar && (
                 <>
                   <button className={contorno} onClick={() => setEditando(true)}>Editar conteúdo</button>
                   <FileUploadButton
-                    label={m.apresentacaoNome ? "Trocar apresentação (PDF)" : "Anexar apresentação (PDF)"}
+                    label={m.videoUrl ? "Trocar vídeo (MP4)" : "Anexar vídeo (MP4)"}
+                    accept="video/mp4"
+                    disabled={ocupado}
+                    onSelect={(file) =>
+                      executar(() => {
+                        const fd = new FormData();
+                        fd.set("file", file);
+                        return apiFetch(`${base}/video`, { method: "POST", body: fd });
+                      })
+                    }
+                  />
+                  <label className={`${contorno} cursor-pointer`}>
+                    {m.slides.length ? "Trocar slides (imagens)" : "Anexar slides (imagens)"}
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png"
+                      className="sr-only"
+                      disabled={ocupado}
+                      onChange={(e) => {
+                        const fd = new FormData();
+                        for (const f of Array.from(e.target.files ?? [])) fd.append("files", f);
+                        e.target.value = "";
+                        if (fd.has("files")) void executar(() => apiFetch(`${base}/slides`, { method: "POST", body: fd }));
+                      }}
+                    />
+                  </label>
+                  <FileUploadButton
+                    label={m.apresentacaoNome ? "Trocar PDF" : "Anexar PDF"}
                     accept="application/pdf"
                     disabled={ocupado}
                     onSelect={(file) =>
@@ -258,9 +291,9 @@ export function MinicursoCard({
                         : f.tentativas.length > 0
                           ? `Respondeu ${f.tentativas.length}x, ainda não acertou todas`
                           : f.apresentacaoVistaEm
-                            ? "Abriu a apresentação"
+                            ? "Viu o vídeo ou os slides"
                             : f.abertoEm
-                              ? "Abriu o minicurso"
+                              ? "Abriu a apresentação"
                               : "Ainda não abriu"}
                     </p>
                   </div>
@@ -380,8 +413,8 @@ function EditorModal({
       open
       size="xl"
       onClose={onClose}
-      title={inicial ? "Editar minicurso" : "Criar minicurso"}
-      description="Você pode salvar incompleto e terminar depois. A apresentação em PDF é anexada depois de salvar."
+      title={inicial ? "Editar apresentação" : "Criar apresentação"}
+      description="Você pode salvar incompleto e terminar depois. O vídeo, os slides e o PDF são anexados depois de salvar."
       footer={
         <>
           <button className={contorno} onClick={onClose} disabled={salvando}>Cancelar</button>
@@ -591,10 +624,10 @@ function LancarModal({
         <p className="text-sm" style={txt}>
           {resultado.acertos} de {resultado.total} certas.{" "}
           {!resultado.aprovado
-            ? "As respostas ficaram guardadas, mas o minicurso só conclui quando a família acerta todas. Revise com ela e lance de novo."
+            ? "As respostas ficaram guardadas, mas a apresentação só conclui quando a família acerta todas. Revise com ela e lance de novo."
             : resultado.reposicaoRegistrada
-              ? "Minicurso concluído e reposição registrada."
-              : "Minicurso concluído."}
+              ? "Apresentação concluída e reposição registrada."
+              : "Apresentação concluída."}
         </p>
       ) : (
         <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">

@@ -2212,6 +2212,11 @@ model PreOcupacaoMinicurso {
   apresentacaoPublicId String?
   apresentacaoNome     String?
   apresentacaoMime     String?
+  // Vídeo e slides da reunião: material institucional, sem dado de família (URL pública)
+  videoUrl             String?
+  videoNome            String?
+  // ["https://..."] na ordem de exibição
+  slides               Json?
   status               PreOcupacaoMinicursoStatus @default(RASCUNHO)
   publicadoEm          DateTime?
   publicadoPor         String?

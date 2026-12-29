@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { CalendarCheck, FolderOpen, MessageSquare } from "lucide-react";
-import { MOSTRAR_PRESENCAS, MOSTRAR_SOLICITACOES, PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
-import { Aviso, PortalShell, cartao, usePortalFamilia } from "./_components/PortalShell";
-import { CartaoReuniao } from "./_components/Reunioes";
+import { CirclePlay, FolderOpen, MessageSquare } from "lucide-react";
+import { MOSTRAR_SOLICITACOES, PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
+import { PortalShell, cartao, usePortalFamilia } from "./_components/PortalShell";
+import { ListaReunioes, precisaFazer } from "./_components/Reunioes";
 
 export default function PortalFamiliaInicioPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -21,24 +21,21 @@ function Inicio({ slug }: { slug: string }) {
   const { nome } = usePortalFamilia();
   const [reunioes, setReunioes] = useState<PortalReuniao[] | null>(null);
   const [demandas, setDemandas] = useState<PortalDemanda[]>([]);
-  const [erro, setErro] = useState(false);
   const base = `/s/${slug}/portal`;
 
   useEffect(() => {
-    portalReunioes(slug).then(setReunioes).catch(() => setErro(true));
+    portalReunioes(slug).then(setReunioes).catch(() => undefined);
     if (MOSTRAR_SOLICITACOES) portalListarDemandas(slug).then(setDemandas).catch(() => undefined);
   }, [slug]);
 
-  const faltas = MOSTRAR_PRESENCAS ? (reunioes ?? []).filter((r) => r.situacao === "FALTOU") : [];
+  const pendentes = (reunioes ?? []).filter(precisaFazer).length;
   const proxima = (reunioes ?? []).filter((r) => r.situacao === "AGENDADA").at(-1);
   const abertas = demandas.filter((d) => d.status === "ABERTA").length;
-  const temAtencao = MOSTRAR_PRESENCAS || abertas > 0;
+  const temAtencao = pendentes > 0 || abertas > 0;
   const duasColunas = temAtencao || !!proxima;
 
   const secoes = [
-    ...(MOSTRAR_PRESENCAS
-      ? [{ href: `${base}/presencas`, icone: CalendarCheck, titulo: "Presenças em reuniões", texto: "Veja todas as reuniões, se sua presença foi registrada e faça a reposição online das que perdeu." }]
-      : []),
+    { href: `${base}/minicursos`, icone: CirclePlay, titulo: "Reuniões e apresentações", texto: "Veja sua presença em cada reunião e assista ao que foi apresentado." },
     ...(MOSTRAR_SOLICITACOES
       ? [{ href: `${base}/solicitacoes`, icone: MessageSquare, titulo: "Minhas solicitações", texto: "Tire dúvidas, faça pedidos e acompanhe as respostas da equipe." }]
       : []),
@@ -52,9 +49,8 @@ function Inicio({ slug }: { slug: string }) {
         <h1 className="mt-1 text-3xl font-bold text-[var(--p-texto)]">Olá, {nome}!</h1>
         <p className="mt-3 max-w-3xl text-lg leading-relaxed text-[var(--p-texto)]">
           Este é o seu espaço junto à equipe do trabalho social do SIM José Bonifácio. Aqui você{" "}
-          {MOSTRAR_PRESENCAS && "acompanha as reuniões, repõe as que perdeu sem sair de casa, "}
           {MOSTRAR_SOLICITACOES && "fala com a equipe e "}
-          consulta seu cadastro, seu apartamento e seus documentos.
+          vê sua presença nas reuniões, assiste às apresentações e consulta seu cadastro, seu apartamento e seus documentos.
         </p>
       </section>
 
@@ -64,15 +60,12 @@ function Inicio({ slug }: { slug: string }) {
           {temAtencao && (
           <section className="space-y-3">
             <h2 className="text-2xl font-semibold text-[var(--p-texto)]">O que precisa da sua atenção</h2>
-            {MOSTRAR_PRESENCAS && erro && <Aviso>Não foi possível carregar suas reuniões. Atualize a página.</Aviso>}
-            {MOSTRAR_PRESENCAS && reunioes && faltas.length === 0 && (
-              <div className={`${cartao} text-lg text-[var(--p-texto)]`}>
-                <span className="font-semibold text-emerald-800">Tudo em dia.</span> Você não tem reunião para repor.
-              </div>
+            {pendentes > 0 && (
+              <Link href={`${base}/minicursos`} className={`block ${cartao} text-lg text-[var(--p-texto)] hover:border-[var(--p-destaque)]`}>
+                Não encontramos sua presença em <strong>{pendentes}</strong> {pendentes === 1 ? "reunião" : "reuniões"}.{" "}
+                <span className="font-semibold text-[var(--p-destaque-forte)] underline">Ver a apresentação</span>
+              </Link>
             )}
-            {faltas.map((r) => (
-              <CartaoReuniao key={r.id} slug={slug} r={r} />
-            ))}
             {abertas > 0 && (
               <Link href={`${base}/solicitacoes`} className={`block ${cartao} text-lg text-[var(--p-texto)] hover:border-[var(--p-destaque)]`}>
                 Você tem <strong>{abertas}</strong> {abertas === 1 ? "solicitação em aberto" : "solicitações em aberto"}.{" "}
@@ -85,7 +78,7 @@ function Inicio({ slug }: { slug: string }) {
           {proxima && (
             <section className="space-y-3">
               <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Próxima reunião</h2>
-              <CartaoReuniao slug={slug} r={proxima} />
+              <ListaReunioes slug={slug} reunioes={[proxima]} />
             </section>
           )}
         </div>

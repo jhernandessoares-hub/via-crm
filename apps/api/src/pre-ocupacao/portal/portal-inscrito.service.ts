@@ -36,6 +36,7 @@ export class PortalInscritoService {
         minicurso: {
           select: {
             id: true,
+            titulo: true,
             status: true,
             progressos: { where: { familiaId: f.familiaId }, select: { concluidoEm: true } },
           },
@@ -53,7 +54,7 @@ export class PortalInscritoService {
         data: a.dataAgendada,
         local: a.local,
         situacao: a.dataAgendada > agora ? 'AGENDADA' : p ? situacaoPresenca(p) : 'SEM_LANCAMENTO',
-        minicurso: m ? { id: m.id, concluidoEm: m.progressos[0]?.concluidoEm ?? null } : null,
+        minicurso: m ? { id: m.id, titulo: m.titulo, concluidoEm: m.progressos[0]?.concluidoEm ?? null } : null,
       };
     });
   }
