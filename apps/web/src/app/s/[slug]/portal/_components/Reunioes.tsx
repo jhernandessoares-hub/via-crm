@@ -20,7 +20,7 @@ export function ListaReunioes({ slug, reunioes }: { slug: string; reunioes: Port
             <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
               <div className="flex min-w-0 items-center gap-4 sm:contents">
                 <DiaDaReuniao data={r.data} />
-                <p className="min-w-0 text-xl font-semibold leading-snug text-[var(--p-texto)] sm:hidden">{titulo}</p>
+                <p className="min-w-0 text-xl font-semibold leading-snug text-[var(--p-texto)] sm:hidden [overflow-wrap:anywhere]">{titulo}</p>
               </div>
               <div className="min-w-0 space-y-2">
                 <p className="hidden text-xl font-semibold leading-snug text-[var(--p-texto)] sm:block">{titulo}</p>
@@ -53,7 +53,7 @@ function DiaDaReuniao({ data }: { data: string }) {
   const parte = (o: Intl.DateTimeFormatOptions) =>
     new Date(data).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", ...o });
   return (
-    <p className="w-28 shrink-0 rounded-xl bg-[var(--p-ativo)] px-2 py-3 text-center text-[var(--p-ativo-texto)]">
+    <p className="w-24 shrink-0 rounded-xl sm:w-28 bg-[var(--p-ativo)] px-1 py-3 text-center text-[var(--p-ativo-texto)]">
       <span className="sr-only">Reunião de {dataBr(data)}</span>
       <span aria-hidden>
         <span className="block text-sm font-semibold">Reunião de</span>
