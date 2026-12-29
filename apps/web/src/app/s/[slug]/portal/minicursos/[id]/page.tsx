@@ -85,7 +85,7 @@ export default function PortalMinicursoPage() {
   const completo = !!curso && curso.perguntas.every((p) => respostas[p.id]);
 
   return (
-    <PortalShell slug={slug} titulo={curso?.titulo ?? "Conteúdo da reunião"} voltar={{ href: `/s/${slug}/portal/minicursos`, rotulo: "Reuniões e minicursos" }}>
+    <PortalShell slug={slug} titulo={curso?.titulo ?? "Conteúdo da reunião"} voltar={{ href: `/s/${slug}/portal/minicursos`, rotulo: "Reuniões e apresentações" }}>
       {!curso && !erro && <p className="text-base text-[var(--p-suave)]">Carregando...</p>}
       {curso && (
         <>

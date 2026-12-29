@@ -391,7 +391,7 @@ export class AtividadesService {
       this.prisma.preOcupacaoMinicurso.count({ where: { atividadeId: id } }),
     ]);
     if (minicursos > 0) {
-      throw new BadRequestException('Esta atividade tem um minicurso cadastrado e não pode ser excluída.');
+      throw new BadRequestException('Esta atividade tem uma apresentação cadastrada e não pode ser excluída.');
     }
     if (comDados > 0 || evidencias > 0) {
       throw new BadRequestException(

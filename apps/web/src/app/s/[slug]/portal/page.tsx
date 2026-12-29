@@ -35,7 +35,7 @@ function Inicio({ slug }: { slug: string }) {
   const duasColunas = temAtencao || !!proxima;
 
   const secoes = [
-    { href: `${base}/minicursos`, icone: CirclePlay, titulo: "Reuniões e minicursos", texto: "Veja sua presença em cada reunião e assista ao que foi apresentado." },
+    { href: `${base}/minicursos`, icone: CirclePlay, titulo: "Reuniões e apresentações", texto: "Veja sua presença em cada reunião e assista ao que foi apresentado." },
     ...(MOSTRAR_SOLICITACOES
       ? [{ href: `${base}/solicitacoes`, icone: MessageSquare, titulo: "Minhas solicitações", texto: "Tire dúvidas, faça pedidos e acompanhe as respostas da equipe." }]
       : []),
@@ -50,7 +50,7 @@ function Inicio({ slug }: { slug: string }) {
         <p className="mt-3 max-w-3xl text-lg leading-relaxed text-[var(--p-texto)]">
           Este é o seu espaço junto à equipe do trabalho social do SIM José Bonifácio. Aqui você{" "}
           {MOSTRAR_SOLICITACOES && "fala com a equipe e "}
-          vê sua presença nas reuniões, faz os minicursos e consulta seu cadastro, seu apartamento e seus documentos.
+          vê sua presença nas reuniões, assiste às apresentações e consulta seu cadastro, seu apartamento e seus documentos.
         </p>
       </section>
 
@@ -63,7 +63,7 @@ function Inicio({ slug }: { slug: string }) {
             {pendentes > 0 && (
               <Link href={`${base}/minicursos`} className={`block ${cartao} text-lg text-[var(--p-texto)] hover:border-[var(--p-destaque)]`}>
                 Não encontramos sua presença em <strong>{pendentes}</strong> {pendentes === 1 ? "reunião" : "reuniões"}.{" "}
-                <span className="font-semibold text-[var(--p-destaque-forte)] underline">Ver e fazer o minicurso</span>
+                <span className="font-semibold text-[var(--p-destaque-forte)] underline">Ver a apresentação</span>
               </Link>
             )}
             {abertas > 0 && (

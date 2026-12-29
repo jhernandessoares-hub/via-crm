@@ -75,7 +75,7 @@ export class MinicursosController {
 
   /** Externo Consultivo (Verificadora) só consulta. */
   private quemEdita(req: any): string {
-    if (req.user?.role === 'PARTNER') throw new ForbiddenException('Seu perfil só pode consultar os minicursos.');
+    if (req.user?.role === 'PARTNER') throw new ForbiddenException('Seu perfil só pode consultar as apresentações.');
     return req.user?.nome || req.user?.email || req.user?.id || 'desconhecido';
   }
 }

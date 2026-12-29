@@ -14,7 +14,7 @@ export function ListaReunioes({ slug, reunioes }: { slug: string; reunioes: Port
       {reunioes.map((r) => {
         const m = r.minicurso;
         const titulo = m?.titulo ?? r.titulo;
-        const acao = precisaFazer(r) ? "Fazer o minicurso" : m?.concluidoEm ? "Ver de novo" : "Ver o conteúdo";
+        const acao = precisaFazer(r) ? "Ver a apresentação" : m?.concluidoEm ? "Ver de novo" : "Rever a apresentação";
         return (
           <li key={r.id} className="flex flex-col gap-4 px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:gap-6">
             <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">

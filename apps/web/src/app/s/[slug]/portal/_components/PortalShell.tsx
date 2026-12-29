@@ -110,7 +110,7 @@ export function PortalShell({
 
   const itens: Item[] = [
     { href: base, rotulo: "Início", icone: Home, ativo: atual === "/portal" },
-    { href: `${base}/minicursos`, rotulo: "Reuniões e minicursos", icone: CirclePlay, ativo: em("/minicursos") },
+    { href: `${base}/minicursos`, rotulo: "Reuniões e apresentações", icone: CirclePlay, ativo: em("/minicursos") },
     ...(MOSTRAR_SOLICITACOES
       ? [{ href: `${base}/solicitacoes`, rotulo: "Minhas solicitações", icone: MessageSquare, ativo: emSolicitacoes }]
       : []),

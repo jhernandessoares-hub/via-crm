@@ -19,9 +19,9 @@ export default function PortalMinicursosPage() {
   }, [slug]);
 
   return (
-    <PortalShell slug={slug} titulo="Reuniões e minicursos">
+    <PortalShell slug={slug} titulo="Reuniões e apresentações">
       <p className="max-w-3xl text-lg text-[var(--p-texto)]">
-        Veja sua presença em cada reunião. O minicurso mostra o que foi apresentado, em vídeo ou só nos slides, e tem algumas perguntas no final.
+        Veja sua presença em cada reunião. Se não esteve ou quer rever, a apresentação está aqui, em vídeo ou só nos slides, com algumas perguntas no final.
       </p>
       {erro && <Aviso>{erro}</Aviso>}
       {!reunioes && !erro && <p className="text-base text-[var(--p-suave)]">Carregando...</p>}

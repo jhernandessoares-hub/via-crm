@@ -147,7 +147,7 @@ export function MinicursoCard({
   return (
     <Card className="mb-4">
       <CardHeader className="flex items-center justify-between gap-2">
-        <CardTitle>Minicurso da reunião</CardTitle>
+        <CardTitle>Apresentação da reunião</CardTitle>
         {m && (
           <Badge variant={m.status === "PUBLICADO" ? "success" : "neutral"}>
             {m.status === "PUBLICADO" ? "No ar no portal" : "Rascunho"}
@@ -161,10 +161,10 @@ export function MinicursoCard({
         {d && !m && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm" style={sub}>
-              Quem faltou faz o minicurso no portal e a reposição é registrada sozinha. Quem esteve na reunião também pode assistir.
+              Quem faltou vê a apresentação no portal, responde às perguntas e a reposição é registrada sozinha. Quem esteve na reunião também pode assistir.
             </p>
             {podeEditar && (
-              <button className={botao} style={verde} onClick={() => setEditando(true)}>Criar minicurso</button>
+              <button className={botao} style={verde} onClick={() => setEditando(true)}>Criar apresentação</button>
             )}
           </div>
         )}
@@ -176,13 +176,13 @@ export function MinicursoCard({
               <p className="text-xs" style={sub}>
                 {m.videoUrl ? `Vídeo: ${m.videoNome ?? "anexado"}` : "Sem vídeo"} · {m.slides.length} slides ·{" "}
                 {m.explicacoes.length} {m.explicacoes.length === 1 ? "explicação" : "explicações"} · {m.perguntas.length} perguntas ·{" "}
-                {m.apresentacaoNome ? `Apresentação: ${m.apresentacaoNome}` : "Sem apresentação"}
+                {m.apresentacaoNome ? `PDF: ${m.apresentacaoNome}` : "Sem PDF"}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {m.videoUrl && <a className={contorno} href={m.videoUrl} target="_blank" rel="noreferrer">Ver vídeo</a>}
-              {m.apresentacaoNome && <button className={contorno} onClick={verApresentacao}>Ver apresentação</button>}
+              {m.apresentacaoNome && <button className={contorno} onClick={verApresentacao}>Ver PDF</button>}
               {podeEditar && (
                 <>
                   <button className={contorno} onClick={() => setEditando(true)}>Editar conteúdo</button>
@@ -215,7 +215,7 @@ export function MinicursoCard({
                     />
                   </label>
                   <FileUploadButton
-                    label={m.apresentacaoNome ? "Trocar apresentação (PDF)" : "Anexar apresentação (PDF)"}
+                    label={m.apresentacaoNome ? "Trocar PDF" : "Anexar PDF"}
                     accept="application/pdf"
                     disabled={ocupado}
                     onSelect={(file) =>
@@ -293,7 +293,7 @@ export function MinicursoCard({
                           : f.apresentacaoVistaEm
                             ? "Viu o vídeo ou os slides"
                             : f.abertoEm
-                              ? "Abriu o minicurso"
+                              ? "Abriu a apresentação"
                               : "Ainda não abriu"}
                     </p>
                   </div>
@@ -413,8 +413,8 @@ function EditorModal({
       open
       size="xl"
       onClose={onClose}
-      title={inicial ? "Editar minicurso" : "Criar minicurso"}
-      description="Você pode salvar incompleto e terminar depois. O vídeo, os slides e a apresentação são anexados depois de salvar."
+      title={inicial ? "Editar apresentação" : "Criar apresentação"}
+      description="Você pode salvar incompleto e terminar depois. O vídeo, os slides e o PDF são anexados depois de salvar."
       footer={
         <>
           <button className={contorno} onClick={onClose} disabled={salvando}>Cancelar</button>
@@ -624,10 +624,10 @@ function LancarModal({
         <p className="text-sm" style={txt}>
           {resultado.acertos} de {resultado.total} certas.{" "}
           {!resultado.aprovado
-            ? "As respostas ficaram guardadas, mas o minicurso só conclui quando a família acerta todas. Revise com ela e lance de novo."
+            ? "As respostas ficaram guardadas, mas a apresentação só conclui quando a família acerta todas. Revise com ela e lance de novo."
             : resultado.reposicaoRegistrada
-              ? "Minicurso concluído e reposição registrada."
-              : "Minicurso concluído."}
+              ? "Apresentação concluída e reposição registrada."
+              : "Apresentação concluída."}
         </p>
       ) : (
         <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">

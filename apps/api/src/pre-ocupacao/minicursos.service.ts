@@ -89,7 +89,7 @@ export class MinicursosService {
   ) {
     await this.atividadeOuErro(tenantId, atividadeId);
     const titulo = String(body?.titulo ?? '').trim().slice(0, 200);
-    if (!titulo) throw new BadRequestException('Preencha o título do minicurso.');
+    if (!titulo) throw new BadRequestException('Preencha o título da apresentação.');
     const dados = {
       titulo,
       introducao: String(body.introducao ?? '').trim().slice(0, 5000) || null,
@@ -99,7 +99,7 @@ export class MinicursosService {
     const atual = await this.prisma.preOcupacaoMinicurso.findFirst({ where: { atividadeId, tenantId } });
     if (atual?.status === 'PUBLICADO') {
       const faltas = this.faltas({ ...atual, ...dados } as Minicurso);
-      if (faltas.length) throw new BadRequestException(`O minicurso está no ar. ${faltas.join(' ')}`);
+      if (faltas.length) throw new BadRequestException(`A apresentação está no ar. ${faltas.join(' ')}`);
     }
     const m = await this.prisma.preOcupacaoMinicurso.upsert({
       where: { atividadeId },
@@ -191,7 +191,7 @@ export class MinicursosService {
   ) {
     const atividade = await this.atividadeOuErro(tenantId, atividadeId);
     const m = await this.minicursoOuErro(tenantId, atividadeId);
-    if (m.status !== 'PUBLICADO') throw new BadRequestException('Publique o minicurso antes de lançar respostas.');
+    if (m.status !== 'PUBLICADO') throw new BadRequestException('Publique a apresentação antes de lançar respostas.');
     const familia = await this.prisma.preOcupacaoFamilia.findFirst({
       where: { id: familiaId, tenantId, status: 'ATIVA' },
       select: { id: true },
@@ -262,7 +262,7 @@ export class MinicursosService {
   /** A família começou o vídeo ou passou os slides: libera as perguntas. */
   async vistoDaFamilia(tenantId: string, familiaId: string, id: string) {
     const m = await this.publicadoOuErro(tenantId, familiaId, id);
-    if (!temMaterial(m)) throw new BadRequestException('Este minicurso não tem vídeo nem slides.');
+    if (!temMaterial(m)) throw new BadRequestException('Esta apresentação não tem vídeo nem slides.');
     await this.marcarVisto(m, familiaId);
     return { ok: true };
   }
@@ -380,13 +380,13 @@ export class MinicursosService {
       where: { id, tenantId, status: 'PUBLICADO' },
       include: this.incluirFamilia(familiaId),
     });
-    if (!m) throw new NotFoundException('Minicurso não encontrado.');
+    if (!m) throw new NotFoundException('Apresentação não encontrada.');
     return m;
   }
 
   private async baixarApresentacao(m: Minicurso) {
     const publicId = m.apresentacaoPublicId;
-    if (!publicId) throw new NotFoundException('Este minicurso não tem apresentação.');
+    if (!publicId) throw new NotFoundException('Esta apresentação não tem PDF.');
     const assinar = (pid: string) =>
       (cloudinary.utils as any).private_download_url(pid, '', {
         resource_type: 'raw',
@@ -435,7 +435,7 @@ export class MinicursosService {
 
   private async minicursoOuErro(tenantId: string, atividadeId: string) {
     const m = await this.prisma.preOcupacaoMinicurso.findFirst({ where: { atividadeId, tenantId } });
-    if (!m) throw new NotFoundException('Salve o minicurso primeiro.');
+    if (!m) throw new NotFoundException('Salve a apresentação primeiro.');
     return m;
   }
 

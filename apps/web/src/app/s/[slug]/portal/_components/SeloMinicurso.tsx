@@ -24,13 +24,13 @@ export function SeloMinicurso({
   if (situacao === "AGENDADA") selos.push({ texto: "Agendada", cor: azul });
   if (situacao === "PRESENTE") {
     selos.push({ texto: "Você esteve presente", cor: verde });
-    if (temMinicurso && !concluidoEm) ajuda = "Minicurso disponível, se quiser rever.";
+    if (temMinicurso && !concluidoEm) ajuda = "Apresentação disponível, se quiser rever.";
   }
-  if (concluidoEm) selos.push({ texto: `Minicurso concluído em ${dataBr(concluidoEm)}`, cor: azul });
+  if (concluidoEm) selos.push({ texto: `Apresentação concluída em ${dataBr(concluidoEm)}`, cor: azul });
   else if (situacao === "REPOSICAO") selos.push({ texto: "Reposição registrada", cor: azul });
   else if (situacao === "FALTOU" || (situacao === "SEM_LANCAMENTO" && temMinicurso)) {
     selos.push({ texto: "Não encontramos sua presença", cor: amarelo });
-    ajuda = `${temMinicurso ? "Faça o minicurso." : "O minicurso ainda vai ser liberado."} Se você esteve na reunião, fale com a equipe.`;
+    ajuda = `${temMinicurso ? "Veja a apresentação e responda às perguntas." : "A apresentação ainda vai ser liberada."} Se você esteve na reunião, fale com a equipe.`;
   } else if (situacao === "SEM_LANCAMENTO") {
     selos.push({ texto: "Presença ainda não registrada", cor: neutro });
   }

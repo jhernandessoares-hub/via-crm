@@ -72,7 +72,7 @@ export function faltasParaPublicar(m: {
   const faltas: string[] = [];
   if (!m.titulo.trim()) faltas.push('Preencha o título.');
   if (!m.temApresentacao && !m.temVideo && !m.temSlides) {
-    faltas.push('Anexe o vídeo, os slides ou a apresentação da reunião.');
+    faltas.push('Anexe o vídeo, os slides ou o PDF da reunião.');
   }
   // O vídeo já explica; sem ele, a família precisa de um texto
   if (!m.temVideo && !m.explicacoes.some((e) => e.texto)) faltas.push('Escreva pelo menos uma explicação.');
