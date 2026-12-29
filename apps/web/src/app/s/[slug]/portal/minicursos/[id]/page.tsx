@@ -20,6 +20,7 @@ export default function PortalMinicursoPage() {
   const [respostas, setRespostas] = useState<Record<string, string>>({});
   const [resultado, setResultado] = useState<PortalMinicursoResultado | null>(null);
   const [vista, setVista] = useState(false);
+  const [perguntasAbertas, setPerguntasAbertas] = useState(false);
   const vistoGravado = useRef(false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -136,10 +137,15 @@ export default function PortalMinicursoPage() {
             <div>
               <h2 className="text-lg font-semibold text-[var(--p-texto)]">{passoPerguntas}. Responda as perguntas</h2>
               <p className="mt-1 text-base text-[var(--p-suave)]">
-                {vista ? "Se errar, você pode tentar de novo quantas vezes quiser." : temMidia ? "Assista ao vídeo ou veja os slides para liberar as perguntas." : "Abra a apresentação para liberar as perguntas."}
+                {perguntasAbertas ? "Se errar, você pode tentar de novo quantas vezes quiser." : vista ? "Quando terminar de ver, toque no botão abaixo." : temMidia ? "Assista ao vídeo ou veja os slides para liberar as perguntas." : "Abra a apresentação para liberar as perguntas."}
               </p>
             </div>
-            {vista &&
+            {vista && !perguntasAbertas && (
+              <button onClick={() => setPerguntasAbertas(true)} className={botaoCheio}>
+                {temMidia ? "Já assisti" : "Já vi"} e quero responder {curso.perguntas.length === 1 ? "a pergunta" : `as ${curso.perguntas.length} perguntas`}
+              </button>
+            )}
+            {perguntasAbertas &&
               curso.perguntas.map((p, i) => {
                 const r = situacao(p.id);
                 return (
@@ -187,7 +193,7 @@ export default function PortalMinicursoPage() {
                 </div>
               )}
             </div>
-            {vista && !resultado && (
+            {perguntasAbertas && !resultado && (
               <button onClick={responder} disabled={ocupado || !completo} className={botaoCheio}>
                 {ocupado ? "Enviando..." : "Enviar respostas"}
               </button>
