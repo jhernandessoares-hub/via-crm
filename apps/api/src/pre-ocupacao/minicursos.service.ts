@@ -14,12 +14,18 @@ import {
   faltasParaPublicar,
   normalizarExplicacoes,
   normalizarPerguntasMinicurso,
+  ordenarSlides,
 } from './minicurso.util';
 
 export const LIMITE_APRESENTACAO = 10 * 1024 * 1024; // teto do Cloudinary para PDF
+export const LIMITE_VIDEO = 60 * 1024 * 1024;
+export const LIMITE_SLIDE = 3 * 1024 * 1024;
+export const MAX_SLIDES = 80;
 
 type Minicurso = Prisma.PreOcupacaoMinicursoGetPayload<object>;
 const perguntasDe = (m: Minicurso) => m.perguntas as unknown as MinicursoPergunta[];
+const slidesDe = (m: Minicurso) => (m.slides ?? []) as unknown as string[];
+const temMaterial = (m: Minicurso) => !!m.apresentacaoPublicId || !!m.videoUrl || slidesDe(m).length > 0;
 const explicacoesDe = (m: Minicurso) => m.explicacoes as unknown as MinicursoExplicacao[];
 
 /**
@@ -123,6 +129,37 @@ export class MinicursosService {
     return { minicurso: this.paraEquipe(salvo), faltas: this.faltas(salvo) };
   }
 
+  async anexarVideo(tenantId: string, atividadeId: string, file: any, por: string) {
+    const m = await this.minicursoOuErro(tenantId, atividadeId);
+    if (!file?.buffer) throw new BadRequestException('Arquivo é obrigatório.');
+    if (file.mimetype !== 'video/mp4') throw new BadRequestException('Envie o vídeo em MP4.');
+    if (file.size > LIMITE_VIDEO) throw new BadRequestException('O vídeo pode ter no máximo 60 MB.');
+    const { url } = await uploadPreOcupacaoFile(file, tenantId, `minicursos/${m.id}`, { public: true });
+    return this.salvarMaterial(m, { videoUrl: url, videoNome: file.originalname || 'video.mp4' }, por);
+  }
+
+  /** Troca todos os slides de uma vez: a ordem é a do número no nome do arquivo. */
+  async anexarSlides(tenantId: string, atividadeId: string, files: any[], por: string) {
+    const m = await this.minicursoOuErro(tenantId, atividadeId);
+    if (!files?.length) throw new BadRequestException('Escolha as imagens dos slides.');
+    if (files.some((f) => !['image/jpeg', 'image/png'].includes(f.mimetype))) {
+      throw new BadRequestException('Envie os slides como imagem (JPG ou PNG).');
+    }
+    const slides: string[] = [];
+    for (const f of ordenarSlides(files)) {
+      slides.push((await uploadPreOcupacaoFile(f, tenantId, `minicursos/${m.id}`, { public: true })).url);
+    }
+    return this.salvarMaterial(m, { slides }, por);
+  }
+
+  private async salvarMaterial(m: Minicurso, data: Prisma.PreOcupacaoMinicursoUpdateInput, por: string) {
+    const salvo = await this.prisma.preOcupacaoMinicurso.update({ where: { id: m.id }, data });
+    await this.registrar(m.tenantId, 'PRE_OCUPACAO_MINICURSO_SALVO', m.id, {
+      atividadeId: m.atividadeId, por, material: Object.keys(data),
+    });
+    return { minicurso: this.paraEquipe(salvo), faltas: this.faltas(salvo) };
+  }
+
   async publicar(tenantId: string, atividadeId: string, publicar: boolean, por: string) {
     const m = await this.minicursoOuErro(tenantId, atividadeId);
     if (publicar) {
@@ -207,6 +244,8 @@ export class MinicursosService {
       introducao: m.introducao,
       explicacoes: explicacoesDe(m),
       temApresentacao: !!m.apresentacaoPublicId,
+      videoUrl: m.videoUrl,
+      slides: slidesDe(m),
       apresentacaoVista: !!m.progressos[0]?.apresentacaoVistaEm,
       // A resposta certa nunca vai para o navegador da família
       perguntas: perguntasDe(m).map((p) => ({ id: p.id, enunciado: p.enunciado, opcoes: p.opcoes })),
@@ -216,21 +255,32 @@ export class MinicursosService {
   async apresentacaoDaFamilia(tenantId: string, familiaId: string, id: string, soVer = false) {
     const m = await this.publicadoOuErro(tenantId, familiaId, id);
     const arquivo = await this.baixarApresentacao(m);
-    if (!soVer && !m.progressos[0]?.apresentacaoVistaEm) {
-      const agora = new Date();
-      await this.prisma.preOcupacaoMinicursoProgresso.upsert({
-        where: { minicursoId_familiaId: { minicursoId: id, familiaId } },
-        create: { minicursoId: id, familiaId, abertoEm: agora, apresentacaoVistaEm: agora },
-        update: { apresentacaoVistaEm: agora },
-      });
-    }
+    if (!soVer) await this.marcarVisto(m, familiaId);
     return arquivo;
+  }
+
+  /** A família começou o vídeo ou passou os slides: libera as perguntas. */
+  async vistoDaFamilia(tenantId: string, familiaId: string, id: string) {
+    const m = await this.publicadoOuErro(tenantId, familiaId, id);
+    if (!temMaterial(m)) throw new BadRequestException('Este minicurso não tem vídeo nem slides.');
+    await this.marcarVisto(m, familiaId);
+    return { ok: true };
+  }
+
+  private async marcarVisto(m: { id: string; progressos: { apresentacaoVistaEm: Date | null }[] }, familiaId: string) {
+    if (m.progressos[0]?.apresentacaoVistaEm) return;
+    const agora = new Date();
+    await this.prisma.preOcupacaoMinicursoProgresso.upsert({
+      where: { minicursoId_familiaId: { minicursoId: m.id, familiaId } },
+      create: { minicursoId: m.id, familiaId, abertoEm: agora, apresentacaoVistaEm: agora },
+      update: { apresentacaoVistaEm: agora },
+    });
   }
 
   async responderDaFamilia(tenantId: string, familiaId: string, id: string, respostas: unknown) {
     const m = await this.publicadoOuErro(tenantId, familiaId, id);
-    if (m.apresentacaoPublicId && !m.progressos[0]?.apresentacaoVistaEm) {
-      throw new BadRequestException('Abra a apresentação antes de responder as perguntas.');
+    if (temMaterial(m) && !m.progressos[0]?.apresentacaoVistaEm) {
+      throw new BadRequestException('Veja o vídeo ou os slides antes de responder as perguntas.');
     }
     const r = await this.gravarTentativa(m, familiaId, respostas, { origem: 'PORTAL', feitoEm: new Date() });
     if (r.aprovado) {
@@ -364,12 +414,17 @@ export class MinicursosService {
       explicacoes: explicacoesDe(m),
       perguntas: perguntasDe(m),
       temApresentacao: !!m.apresentacaoPublicId,
+      temVideo: !!m.videoUrl,
+      temSlides: slidesDe(m).length > 0,
     });
   }
 
   private paraEquipe(m: Minicurso) {
     const { id, titulo, introducao, explicacoes, perguntas, apresentacaoNome, status, publicadoEm, publicadoPor } = m;
-    return { id, titulo, introducao, explicacoes, perguntas, apresentacaoNome, status, publicadoEm, publicadoPor };
+    return {
+      id, titulo, introducao, explicacoes, perguntas, apresentacaoNome, status, publicadoEm, publicadoPor,
+      videoUrl: m.videoUrl, videoNome: m.videoNome, slides: slidesDe(m),
+    };
   }
 
   private async atividadeOuErro(tenantId: string, id: string) {

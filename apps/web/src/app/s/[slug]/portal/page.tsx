@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { CalendarCheck, FolderOpen, MessageSquare } from "lucide-react";
+import { CalendarCheck, CirclePlay, FolderOpen, MessageSquare } from "lucide-react";
 import { MOSTRAR_PRESENCAS, MOSTRAR_SOLICITACOES, PortalDemanda, PortalReuniao, portalListarDemandas, portalReunioes } from "@/lib/portal-familia.service";
 import { Aviso, PortalShell, cartao, usePortalFamilia } from "./_components/PortalShell";
 import { CartaoReuniao } from "./_components/Reunioes";
@@ -39,6 +39,7 @@ function Inicio({ slug }: { slug: string }) {
     ...(MOSTRAR_PRESENCAS
       ? [{ href: `${base}/presencas`, icone: CalendarCheck, titulo: "Presenças em reuniões", texto: "Veja todas as reuniões, se sua presença foi registrada e faça a reposição online das que perdeu." }]
       : []),
+    { href: `${base}/minicursos`, icone: CirclePlay, titulo: "Minicursos", texto: "Assista ao que foi apresentado em cada reunião e responda às perguntas." },
     ...(MOSTRAR_SOLICITACOES
       ? [{ href: `${base}/solicitacoes`, icone: MessageSquare, titulo: "Minhas solicitações", texto: "Tire dúvidas, faça pedidos e acompanhe as respostas da equipe." }]
       : []),
@@ -54,7 +55,7 @@ function Inicio({ slug }: { slug: string }) {
           Este é o seu espaço junto à equipe do trabalho social do SIM José Bonifácio. Aqui você{" "}
           {MOSTRAR_PRESENCAS && "acompanha as reuniões, repõe as que perdeu sem sair de casa, "}
           {MOSTRAR_SOLICITACOES && "fala com a equipe e "}
-          consulta seu cadastro, seu apartamento e seus documentos.
+          vê os minicursos das reuniões e consulta seu cadastro, seu apartamento e seus documentos.
         </p>
       </section>
 

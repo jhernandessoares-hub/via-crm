@@ -19,6 +19,9 @@ type Minicurso = {
   explicacoes: Explicacao[];
   perguntas: Pergunta[];
   apresentacaoNome: string | null;
+  videoUrl: string | null;
+  videoNome: string | null;
+  slides: string[];
   status: "RASCUNHO" | "PUBLICADO";
 };
 type Tentativa = {
@@ -171,16 +174,46 @@ export function MinicursoCard({
             <div>
               <p className="text-sm font-semibold" style={txt}>{m.titulo}</p>
               <p className="text-xs" style={sub}>
+                {m.videoUrl ? `Vídeo: ${m.videoNome ?? "anexado"}` : "Sem vídeo"} · {m.slides.length} slides ·{" "}
                 {m.explicacoes.length} {m.explicacoes.length === 1 ? "explicação" : "explicações"} · {m.perguntas.length} perguntas ·{" "}
                 {m.apresentacaoNome ? `Apresentação: ${m.apresentacaoNome}` : "Sem apresentação"}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {m.videoUrl && <a className={contorno} href={m.videoUrl} target="_blank" rel="noreferrer">Ver vídeo</a>}
               {m.apresentacaoNome && <button className={contorno} onClick={verApresentacao}>Ver apresentação</button>}
               {podeEditar && (
                 <>
                   <button className={contorno} onClick={() => setEditando(true)}>Editar conteúdo</button>
+                  <FileUploadButton
+                    label={m.videoUrl ? "Trocar vídeo (MP4)" : "Anexar vídeo (MP4)"}
+                    accept="video/mp4"
+                    disabled={ocupado}
+                    onSelect={(file) =>
+                      executar(() => {
+                        const fd = new FormData();
+                        fd.set("file", file);
+                        return apiFetch(`${base}/video`, { method: "POST", body: fd });
+                      })
+                    }
+                  />
+                  <label className={`${contorno} cursor-pointer`}>
+                    {m.slides.length ? "Trocar slides (imagens)" : "Anexar slides (imagens)"}
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png"
+                      className="sr-only"
+                      disabled={ocupado}
+                      onChange={(e) => {
+                        const fd = new FormData();
+                        for (const f of Array.from(e.target.files ?? [])) fd.append("files", f);
+                        e.target.value = "";
+                        if (fd.has("files")) void executar(() => apiFetch(`${base}/slides`, { method: "POST", body: fd }));
+                      }}
+                    />
+                  </label>
                   <FileUploadButton
                     label={m.apresentacaoNome ? "Trocar apresentação (PDF)" : "Anexar apresentação (PDF)"}
                     accept="application/pdf"
@@ -258,7 +291,7 @@ export function MinicursoCard({
                         : f.tentativas.length > 0
                           ? `Respondeu ${f.tentativas.length}x, ainda não acertou todas`
                           : f.apresentacaoVistaEm
-                            ? "Abriu a apresentação"
+                            ? "Viu o vídeo ou os slides"
                             : f.abertoEm
                               ? "Abriu o minicurso"
                               : "Ainda não abriu"}
@@ -381,7 +414,7 @@ function EditorModal({
       size="xl"
       onClose={onClose}
       title={inicial ? "Editar minicurso" : "Criar minicurso"}
-      description="Você pode salvar incompleto e terminar depois. A apresentação em PDF é anexada depois de salvar."
+      description="Você pode salvar incompleto e terminar depois. O vídeo, os slides e a apresentação são anexados depois de salvar."
       footer={
         <>
           <button className={contorno} onClick={onClose} disabled={salvando}>Cancelar</button>

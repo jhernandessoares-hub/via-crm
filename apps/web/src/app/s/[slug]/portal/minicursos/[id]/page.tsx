@@ -6,10 +6,13 @@ import {
   PortalMinicurso,
   PortalMinicursoResultado,
   portalAbrirArquivo,
+  MOSTRAR_PRESENCAS,
   portalAbrirMinicurso,
+  portalMarcarVisto,
   portalResponderMinicurso,
 } from "@/lib/portal-familia.service";
-import { Aviso, PortalShell, botaoCheio, cartao, dataBr } from "../../_components/PortalShell";
+import { Aviso, PortalShell, botaoCheio, botaoContorno, cartao, dataBr } from "../../_components/PortalShell";
+import { MaterialMinicurso } from "../../_components/MaterialMinicurso";
 import { SeloMinicurso } from "../../_components/SeloMinicurso";
 
 export default function PortalMinicursoPage() {
@@ -18,6 +21,7 @@ export default function PortalMinicursoPage() {
   const [respostas, setRespostas] = useState<Record<string, string>>({});
   const [resultado, setResultado] = useState<PortalMinicursoResultado | null>(null);
   const [vista, setVista] = useState(false);
+  const vistoGravado = useRef(false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const fim = useRef<HTMLDivElement>(null);
@@ -26,7 +30,9 @@ export default function PortalMinicursoPage() {
     portalAbrirMinicurso(slug, id)
       .then((c) => {
         setCurso(c);
-        setVista(c.apresentacaoVista || !c.temApresentacao);
+        const temMaterial = c.temApresentacao || !!c.videoUrl || c.slides.length > 0;
+        vistoGravado.current = c.apresentacaoVista || !temMaterial;
+        setVista(vistoGravado.current);
       })
       .catch((e: Error) => setErro(e.message));
   }, [slug, id]);
@@ -50,14 +56,37 @@ export default function PortalMinicursoPage() {
   const abrirApresentacao = () =>
     executar(async () => {
       await portalAbrirArquivo(slug, `/pre-ocupacao-portal/minicursos/${id}/apresentacao`);
+      vistoGravado.current = true;
       setVista(true);
     });
-  const responder = () => executar(async () => setResultado(await portalResponderMinicurso(slug, id, respostas)));
+  async function gravarVisto() {
+    if (vistoGravado.current) return;
+    vistoGravado.current = true;
+    try {
+      await portalMarcarVisto(slug, id);
+    } catch (e) {
+      vistoGravado.current = false;
+      throw e;
+    }
+  }
+  // Internet falhando não pode travar o vídeo: libera na tela e grava de novo ao enviar as respostas
+  const aoVer = () => {
+    setVista(true);
+    void gravarVisto().catch(() => undefined);
+  };
+  const responder = () =>
+    executar(async () => {
+      await gravarVisto();
+      setResultado(await portalResponderMinicurso(slug, id, respostas));
+    });
   const situacao = (perguntaId: string) => resultado?.resultado.find((r) => r.perguntaId === perguntaId);
+  const temMidia = !!curso && (!!curso.videoUrl || curso.slides.length > 0);
+  const temLeitura = !!curso && curso.explicacoes.length > 0;
+  const passoPerguntas = 1 + (temMidia || curso?.temApresentacao ? 1 : 0) + (temLeitura ? 1 : 0);
   const completo = !!curso && curso.perguntas.every((p) => respostas[p.id]);
 
   return (
-    <PortalShell slug={slug} titulo={curso?.titulo ?? "Conteúdo da reunião"} voltar={{ href: `/s/${slug}/portal/presencas`, rotulo: "Presenças em reuniões" }}>
+    <PortalShell slug={slug} titulo={curso?.titulo ?? "Conteúdo da reunião"} voltar={{ href: `/s/${slug}/portal/minicursos`, rotulo: "Minicursos" }}>
       {!curso && !erro && <p className="text-base text-[var(--p-suave)]">Carregando...</p>}
       {curso && (
         <>
@@ -67,7 +96,22 @@ export default function PortalMinicursoPage() {
             {curso.introducao && <p className="whitespace-pre-line text-base text-[var(--p-suave)]">{curso.introducao}</p>}
           </div>
 
-          {curso.temApresentacao && (
+          {temMidia && (
+            <section className={`${cartao} space-y-4`}>
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--p-texto)]">1. Veja o que foi apresentado</h2>
+                {curso.videoUrl && curso.slides.length > 0 && (
+                  <p className="mt-1 text-base text-[var(--p-suave)]">Escolha: assistir ao vídeo ou passar os slides no seu ritmo.</p>
+                )}
+              </div>
+              <MaterialMinicurso videoUrl={curso.videoUrl} slides={curso.slides} onVisto={aoVer} />
+              {curso.temApresentacao && (
+                <button onClick={abrirApresentacao} disabled={ocupado} className={botaoContorno}>Abrir a apresentação em PDF</button>
+              )}
+            </section>
+          )}
+
+          {!temMidia && curso.temApresentacao && (
             <section className={`${cartao} space-y-3`}>
               <h2 className="text-lg font-semibold text-[var(--p-texto)]">1. Veja a apresentação</h2>
               <p className="text-base text-[var(--p-suave)]">É a mesma que foi usada na reunião.</p>
@@ -77,8 +121,9 @@ export default function PortalMinicursoPage() {
             </section>
           )}
 
+          {temLeitura && (
           <section className={`${cartao} space-y-5`}>
-            <h2 className="text-lg font-semibold text-[var(--p-texto)]">{curso.temApresentacao ? "2. " : "1. "}Leia as explicações</h2>
+            <h2 className="text-lg font-semibold text-[var(--p-texto)]">{passoPerguntas - 1}. Leia as explicações</h2>
             {curso.explicacoes.map((e, i) => (
               <div key={i}>
                 {e.titulo && <h3 className="text-base font-semibold text-[var(--p-texto)]">{e.titulo}</h3>}
@@ -86,12 +131,13 @@ export default function PortalMinicursoPage() {
               </div>
             ))}
           </section>
+          )}
 
           <section className={`${cartao} space-y-6`}>
             <div>
-              <h2 className="text-lg font-semibold text-[var(--p-texto)]">{curso.temApresentacao ? "3. " : "2. "}Responda as perguntas</h2>
+              <h2 className="text-lg font-semibold text-[var(--p-texto)]">{passoPerguntas}. Responda as perguntas</h2>
               <p className="mt-1 text-base text-[var(--p-suave)]">
-                {vista ? "Se errar, você pode tentar de novo quantas vezes quiser." : "Abra a apresentação para liberar as perguntas."}
+                {vista ? "Se errar, você pode tentar de novo quantas vezes quiser." : temMidia ? "Assista ao vídeo ou veja os slides para liberar as perguntas." : "Abra a apresentação para liberar as perguntas."}
               </p>
             </div>
             {vista &&
@@ -122,7 +168,7 @@ export default function PortalMinicursoPage() {
                     ))}
                     {r && (
                       <p className={`text-base font-medium ${r.correta ? "text-emerald-700" : "text-red-700"}`}>
-                        {r.correta ? `Certa! ${r.explicacao ?? ""}` : "Não é essa. Leia de novo e escolha outra."}
+                        {r.correta ? `Certa! ${r.explicacao ?? ""}` : "Não é essa. Veja de novo e escolha outra."}
                       </p>
                     )}
                   </fieldset>
@@ -137,7 +183,7 @@ export default function PortalMinicursoPage() {
                   }`}
                 >
                   {resultado.aprovado
-                    ? `Parabéns, você concluiu esta etapa!${resultado.reposicaoRegistrada ? " Sua falta nesta reunião foi reposta." : ""}`
+                    ? `Parabéns, você concluiu esta etapa!${MOSTRAR_PRESENCAS && resultado.reposicaoRegistrada ? " Sua falta nesta reunião foi reposta." : ""}`
                     : `Você acertou ${resultado.acertos} de ${resultado.total}. Corrija as marcadas e envie de novo.`}
                 </div>
               )}

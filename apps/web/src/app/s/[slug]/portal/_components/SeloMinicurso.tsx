@@ -1,14 +1,14 @@
-import type { PortalMinicursoResumo } from "@/lib/portal-familia.service";
+import { MOSTRAR_PRESENCAS, type PortalMinicursoResumo } from "@/lib/portal-familia.service";
 import { dataBr } from "./PortalShell";
 
 /** Situação da família na reunião e no conteúdo online. Quem foi à reunião pode assistir, sem obrigação. */
 export function SeloMinicurso({ curso }: { curso: PortalMinicursoResumo }) {
   const selos: { texto: string; cor: string }[] = [];
-  if (curso.presenca === "PRESENTE") {
+  if (MOSTRAR_PRESENCAS && curso.presenca === "PRESENTE") {
     selos.push({ texto: "Esteve presente presencialmente", cor: "bg-emerald-50 text-emerald-800" });
   }
-  if (curso.presenca === "REPOSICAO") selos.push({ texto: "Falta reposta", cor: "bg-emerald-50 text-emerald-800" });
-  if (curso.presenca === "FALTOU") {
+  if (MOSTRAR_PRESENCAS && curso.presenca === "REPOSICAO") selos.push({ texto: "Falta reposta", cor: "bg-emerald-50 text-emerald-800" });
+  if (MOSTRAR_PRESENCAS && curso.presenca === "FALTOU") {
     selos.push({ texto: "Faltou: faça a reposição online abaixo", cor: "bg-amber-50 text-amber-900" });
   }
   if (curso.concluidoEm) {

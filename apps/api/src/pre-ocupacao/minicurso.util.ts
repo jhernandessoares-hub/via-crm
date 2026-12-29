@@ -53,17 +53,29 @@ export function normalizarPerguntasMinicurso(v: unknown): MinicursoPergunta[] {
   });
 }
 
+/** Slides enviados juntos entram na ordem do número no nome do arquivo (s2 antes de s10). */
+export function ordenarSlides<T extends { originalname?: string }>(arquivos: T[]): T[] {
+  return [...arquivos].sort((a, b) =>
+    (a.originalname ?? '').localeCompare(b.originalname ?? '', 'pt-BR', { numeric: true }),
+  );
+}
+
 /** O que ainda falta para o minicurso poder ir ao ar. Vazio = pronto. */
 export function faltasParaPublicar(m: {
   titulo: string;
   explicacoes: MinicursoExplicacao[];
   perguntas: MinicursoPergunta[];
   temApresentacao: boolean;
+  temVideo: boolean;
+  temSlides: boolean;
 }): string[] {
   const faltas: string[] = [];
   if (!m.titulo.trim()) faltas.push('Preencha o título.');
-  if (!m.temApresentacao) faltas.push('Anexe a apresentação usada na reunião.');
-  if (!m.explicacoes.some((e) => e.texto)) faltas.push('Escreva pelo menos uma explicação.');
+  if (!m.temApresentacao && !m.temVideo && !m.temSlides) {
+    faltas.push('Anexe o vídeo, os slides ou a apresentação da reunião.');
+  }
+  // O vídeo já explica; sem ele, a família precisa de um texto
+  if (!m.temVideo && !m.explicacoes.some((e) => e.texto)) faltas.push('Escreva pelo menos uma explicação.');
   if (m.perguntas.length < MINICURSO_MIN_PERGUNTAS) {
     faltas.push(`Cadastre pelo menos ${MINICURSO_MIN_PERGUNTAS} perguntas.`);
   }

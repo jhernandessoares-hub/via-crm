@@ -186,6 +186,8 @@ export type PortalMinicurso = PortalMinicursoResumo & {
   introducao: string | null;
   explicacoes: { titulo: string; texto: string }[];
   temApresentacao: boolean;
+  videoUrl: string | null;
+  slides: string[];
   apresentacaoVista: boolean;
   perguntas: { id: string; enunciado: string; opcoes: { id: string; texto: string }[] }[];
 };
@@ -251,6 +253,10 @@ export async function portalListarMinicursos(slug: string): Promise<PortalMinicu
 
 export async function portalAbrirMinicurso(slug: string, id: string): Promise<PortalMinicurso> {
   return portalFetch(slug, `/pre-ocupacao-portal/minicursos/${id}`);
+}
+
+export async function portalMarcarVisto(slug: string, id: string): Promise<void> {
+  await portalFetch(slug, `/pre-ocupacao-portal/minicursos/${id}/visto`, { method: "POST" });
 }
 
 export async function portalResponderMinicurso(
