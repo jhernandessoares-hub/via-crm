@@ -30,15 +30,21 @@ export default function PortalMinicursosPage() {
         <div className={`${cartao} text-base text-[var(--p-suave)]`}>Os minicursos ainda vão ser liberados pela equipe.</div>
       )}
       {cursos && cursos.length > 0 && (
-        <ul className="grid gap-4 md:grid-cols-2">
+        <ul className="divide-y divide-[var(--p-borda)] overflow-hidden rounded-2xl border border-[var(--p-borda)] bg-[var(--p-cartao)] shadow-sm">
           {cursos.map((c) => (
-            <li key={c.id} className={`${cartao} flex flex-col gap-3`}>
-              <div className="flex-1 space-y-2">
-                <p className="text-xl font-semibold leading-snug text-[var(--p-texto)]">{c.titulo}</p>
-                <p className="text-base text-[var(--p-suave)]">Reunião de {dataBr(c.dataReuniao)}</p>
-                <SeloMinicurso curso={c} />
+            <li key={c.id} className="flex flex-col gap-4 px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:gap-6">
+              <div className="flex min-w-0 flex-1 items-center gap-4">
+                <DiaDaReuniao data={c.dataReuniao} />
+                <div className="min-w-0 space-y-2">
+                  <p className="text-xl font-semibold leading-snug text-[var(--p-texto)]">{c.titulo}</p>
+                  <SeloMinicurso curso={c} />
+                </div>
               </div>
-              <Link href={`/s/${slug}/portal/minicursos/${c.id}`} className={c.concluidoEm ? botaoContorno : botaoCheio}>
+              <Link
+                href={`/s/${slug}/portal/minicursos/${c.id}`}
+                aria-label={`${c.concluidoEm ? "Ver de novo" : "Começar"}: ${c.titulo}`}
+                className={`${c.concluidoEm ? botaoContorno : botaoCheio} lg:w-52 lg:shrink-0`}
+              >
                 {c.concluidoEm ? "Ver de novo" : "Começar"}
               </Link>
             </li>
@@ -46,5 +52,21 @@ export default function PortalMinicursosPage() {
         </ul>
       )}
     </PortalShell>
+  );
+}
+
+/** Dia em que a reunião foi apresentada, em destaque. */
+function DiaDaReuniao({ data }: { data: string }) {
+  const parte = (o: Intl.DateTimeFormatOptions) =>
+    new Date(data).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", ...o });
+  return (
+    <p className="w-28 shrink-0 rounded-xl bg-[var(--p-ativo)] px-2 py-3 text-center text-[var(--p-ativo-texto)]">
+      <span className="sr-only">Reunião de {dataBr(data)}</span>
+      <span aria-hidden>
+        <span className="block text-sm font-semibold">Reunião de</span>
+        <span className="block text-4xl font-bold leading-tight">{parte({ day: "2-digit" })}</span>
+        <span className="block text-base font-semibold capitalize">{parte({ month: "long" })}</span>
+      </span>
+    </p>
   );
 }
