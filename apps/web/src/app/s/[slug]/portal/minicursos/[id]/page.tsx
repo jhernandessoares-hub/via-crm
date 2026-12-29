@@ -137,10 +137,10 @@ export default function PortalMinicursoPage() {
             <div>
               <h2 className="text-lg font-semibold text-[var(--p-texto)]">{passoPerguntas}. Responda as perguntas</h2>
               <p className="mt-1 text-base text-[var(--p-suave)]">
-                {perguntasAbertas ? "Se errar, você pode tentar de novo quantas vezes quiser." : vista ? "Quando terminar de ver, toque no botão abaixo." : temMidia ? "Assista ao vídeo ou veja os slides para liberar as perguntas." : "Abra a apresentação para liberar as perguntas."}
+                {perguntasAbertas ? "Se errar, você pode tentar de novo quantas vezes quiser." : "Quando terminar de ver, toque no botão abaixo."}
               </p>
             </div>
-            {vista && !perguntasAbertas && (
+            {!perguntasAbertas && (
               <button onClick={() => setPerguntasAbertas(true)} className={botaoCheio}>
                 {temMidia ? "Já assisti" : "Já vi"} e quero responder {curso.perguntas.length === 1 ? "a pergunta" : `as ${curso.perguntas.length} perguntas`}
               </button>
