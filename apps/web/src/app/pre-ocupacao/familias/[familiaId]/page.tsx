@@ -85,6 +85,16 @@ type Detalhe = {
   ocorrencias: Ocorrencia[];
 };
 
+type AcessoPortal = { id: string; nome: string; entrouEm: string; segundosNaTela: number | null; abertoAgora: boolean };
+
+function textoTempo(segundos: number | null) {
+  if (segundos === null) return "Tempo não medido";
+  const min = Math.round(segundos / 60);
+  if (min < 1) return "Ficou menos de 1 minuto";
+  if (min < 60) return `Ficou ${min} ${min === 1 ? "minuto" : "minutos"}`;
+  return `Ficou ${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
+}
+
 export default function FamiliaDetalhePage() {
   const guard = useSP9Guard();
   const perfil = usePerfil();
@@ -103,6 +113,7 @@ export default function FamiliaDetalhePage() {
   const [erroPortal, setErroPortal] = useState<string | null>(null);
   const [liberando, setLiberando] = useState(false);
   const [liberado, setLiberado] = useState(false);
+  const [acessos, setAcessos] = useState<AcessoPortal[]>([]);
   const [questionarios, setQuestionarios] = useState<QuestionarioFamilia[]>([]);
 
   useEffect(() => {
@@ -125,6 +136,9 @@ export default function FamiliaDetalhePage() {
       apiFetch(`/pre-ocupacao/questionarios/familias/${familiaId}`)
         .then(setQuestionarios)
         .catch(() => setQuestionarios([]));
+      apiFetch(`/pre-ocupacao/familias/${familiaId}/acessos-portal`)
+        .then(setAcessos)
+        .catch(() => setAcessos([]));
     } catch (e: any) {
       setError(e?.message ?? "Erro ao carregar família");
     } finally {
@@ -360,6 +374,34 @@ export default function FamiliaDetalhePage() {
                         : PARTICIPANTE_STATUS_LABEL[p.status] ?? p.status}
                     </Badge>
                   </Link>
+                ))}
+              </CardBody>
+            </Card>
+
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle>Entradas no portal ({acessos.length})</CardTitle>
+              </CardHeader>
+              <CardBody className="max-h-80 space-y-2 overflow-y-auto">
+                {acessos.length === 0 && (
+                  <p className="text-sm" style={{ color: "var(--shell-subtext)" }}>
+                    Ninguém desta família entrou no portal ainda.
+                  </p>
+                )}
+                {acessos.map((a) => (
+                  <div
+                    key={a.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm"
+                    style={{ borderColor: "var(--shell-card-border)" }}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium" style={{ color: "var(--shell-text)" }}>{a.nome}</p>
+                      <p className="text-xs" style={{ color: "var(--shell-subtext)" }}>
+                        Entrou em {formatDateTime(a.entrouEm)} · {textoTempo(a.segundosNaTela)}
+                      </p>
+                    </div>
+                    {a.abertoAgora && <Badge variant="success">No portal agora</Badge>}
+                  </div>
                 ))}
               </CardBody>
             </Card>

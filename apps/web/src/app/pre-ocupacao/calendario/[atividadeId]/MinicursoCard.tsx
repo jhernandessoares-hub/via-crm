@@ -43,11 +43,24 @@ type Familia = {
   abertoEm: string | null;
   apresentacaoVistaEm: string | null;
   concluidoEm: string | null;
+  videoPercentual: number;
+  slidesVistos: number;
+  avancoEm: string | null;
   tentativas: Tentativa[];
 };
 type Detalhe = { minicurso: Minicurso | null; faltas: string[]; familias: Familia[] };
 
 const MAX_PERGUNTAS = 6;
+
+function textoAvanco(f: Familia, totalSlides: number) {
+  const partes = [
+    f.videoPercentual > 0 && `Assistiu a ${f.videoPercentual}% do vídeo`,
+    f.slidesVistos > 0 && `Viu ${f.slidesVistos} de ${totalSlides} slides`,
+  ].filter(Boolean);
+  if (partes.length === 0 || !f.avancoEm) return null;
+  return `${partes.join(" · ")} · Última vez em ${formatDateTime(f.avancoEm)}`;
+}
+
 const campo =
   "w-full rounded-lg border px-3 py-2 text-sm bg-[var(--shell-input-bg)] text-[var(--shell-input-text)] border-[var(--shell-input-border)]";
 const botao = "px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50";
@@ -296,6 +309,7 @@ export function MinicursoCard({
                               ? "Abriu a apresentação"
                               : "Ainda não abriu"}
                     </p>
+                    {textoAvanco(f, m.slides.length) && <p className="text-xs" style={sub}>{textoAvanco(f, m.slides.length)}</p>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {f.presenca && <Badge variant={PRESENCA[f.presenca].variant}>{PRESENCA[f.presenca].texto}</Badge>}

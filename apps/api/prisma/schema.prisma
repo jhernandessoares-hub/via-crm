@@ -2128,6 +2128,9 @@ model PreOcupacaoFamiliaSession {
   codigoEnvios     Int       @default(0)
   codigoTentativas Int       @default(0)
   liberadoAte      DateTime?
+  // Tempo com o portal aberto na tela: o navegador avisa a cada minuto (PortalAuthService.presenca)
+  segundosNaTela    Int       @default(0)
+  ultimaAtividadeEm DateTime?
   // Participante do lead que entrou com o próprio CPF; nulo = titular. Sair do cadastro derruba o acesso
   participanteId   String?
 
@@ -2241,6 +2244,11 @@ model PreOcupacaoMinicursoProgresso {
   abertoEm            DateTime?
   apresentacaoVistaEm DateTime?
   concluidoEm         DateTime?
+  /// Pedaços do vídeo realmente tocados (0 a 19, cada um vale 5%). Pular para o fim não conta.
+  videoPartes         Int[]     @default([])
+  /// Posição (desde 0) de cada slide que ficou na tela.
+  slidesVistos        Int[]     @default([])
+  avancoEm            DateTime?
 
   minicurso PreOcupacaoMinicurso @relation(fields: [minicursoId], references: [id], onDelete: Restrict)
   familia   PreOcupacaoFamilia   @relation(fields: [familiaId], references: [id], onDelete: Restrict)

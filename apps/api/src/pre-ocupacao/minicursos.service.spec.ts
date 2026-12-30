@@ -88,6 +88,17 @@ describe('MinicursosService', () => {
     expect((await visto1.svc.responderDaFamilia('t1', 'f1', 'm1', certas)).aprovado).toBe(true);
   });
 
+  it('o avanço soma ao que já estava gravado e ignora posição que não existe', async () => {
+    const material = { videoUrl: 'https://v.mp4', slides: ['1', '2', '3'] };
+    const { svc, prisma } = montar({ material, progresso: { ...visto, videoPartes: [0, 1], slidesVistos: [2] } });
+    await svc.avancoDaFamilia('t1', 'f1', 'm1', { video: [1, 5, 20, -1, 'x'], slides: [0, 3] });
+    const { update } = prisma.preOcupacaoMinicursoProgresso.upsert.mock.calls[0][0];
+    expect(update).toMatchObject({ videoPartes: [0, 1, 5], slidesVistos: [0, 2] });
+    expect(update).not.toHaveProperty('apresentacaoVistaEm');
+    await svc.avancoDaFamilia('t1', 'f1', 'm1', { video: 'nada' });
+    expect(prisma.preOcupacaoMinicursoProgresso.upsert.mock.calls[1][0].update.videoPartes).toEqual([0, 1]);
+  });
+
   it('com erro guarda a tentativa, mas não conclui nem repõe a falta', async () => {
     const { svc, tx } = montar({ progresso: visto });
     const r = await svc.responderDaFamilia('t1', 'f1', 'm1', { ...certas, p2: 'p2-b' });

@@ -47,6 +47,22 @@ describe('PortalAuthService', () => {
     else process.env.WEBHOOK_HMAC_SECRET = antes;
   });
 
+  it('soma o tempo só enquanto o portal fica aberto', async () => {
+    const { svc, sessao } = montar();
+    const ha = (s: number) => sessao.findUnique.mockResolvedValueOnce({ ultimaAtividadeEm: s ? new Date(Date.now() - s * 1000) : null });
+    const gravado = () => sessao.updateMany.mock.calls.at(-1)[0].data;
+    ha(0);
+    await svc.presenca('j1');
+    expect(gravado().segundosNaTela).toBeUndefined();
+    ha(60);
+    await svc.presenca('j1');
+    expect(gravado().segundosNaTela).toEqual({ increment: 60 });
+    ha(3600);
+    await svc.presenca('j1');
+    expect(gravado().segundosNaTela).toBeUndefined();
+    expect(gravado().ultimaAtividadeEm).toBeInstanceOf(Date);
+  });
+
   it('envia o código, guarda só o hash e não o deixa no histórico', async () => {
     const { svc, sessao, enviar } = montar();
     const { pedidoId } = await svc.pedirCodigo('sp9', '111.444.777-35');

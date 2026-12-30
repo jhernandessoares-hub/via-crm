@@ -51,6 +51,12 @@ export class PortalController {
   }
 
   @UseGuards(FamiliaAuthGuard)
+  @Post('presenca')
+  presenca(@Request() req: any) {
+    return this.auth.presenca(req.familia.jti);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
   @Get('me')
   me(@Request() req: any) {
     return this.auth.me(req.familia);
@@ -79,6 +85,12 @@ export class PortalController {
   @Post('minicursos/:id/visto')
   vistoMinicurso(@Request() req: any, @Param('id') id: string) {
     return this.minicursos.vistoDaFamilia(req.familia.tenantId, req.familia.familiaId, id);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
+  @Post('minicursos/:id/avanco')
+  avancoMinicurso(@Request() req: any, @Param('id') id: string, @Body() body: { video?: unknown; slides?: unknown }) {
+    return this.minicursos.avancoDaFamilia(req.familia.tenantId, req.familia.familiaId, id, body);
   }
 
   @UseGuards(FamiliaAuthGuard)

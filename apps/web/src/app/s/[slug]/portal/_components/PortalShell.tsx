@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ReactNode, createContext, startTransition, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronLeft, CirclePlay, FolderOpen, Home, LogOut, Menu, MessageSquare, X } from "lucide-react";
-import { MOSTRAR_SOLICITACOES, emVisualizacao, getPortalToken, portalLogout, portalMe } from "@/lib/portal-familia.service";
+import { MOSTRAR_SOLICITACOES, emVisualizacao, getPortalToken, portalAvisarPresenca, portalLogout, portalMe } from "@/lib/portal-familia.service";
 import { useAcessibilidade } from "./Acessibilidade";
 import { TempoDeAcesso } from "./TempoDeAcesso";
 
@@ -88,6 +88,24 @@ export function PortalShell({
   // O acesso salvo no navegador só pode ser lido depois de montar
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(entrar, [entrar]);
+
+  // Tempo de visita: avisa ao abrir, a cada minuto com a tela à vista e ao sair dela
+  const dentro = nome !== null && !soVer;
+  useEffect(() => {
+    if (!dentro) return;
+    const avisar = () => {
+      if (getPortalToken(slug)) void portalAvisarPresenca(slug).catch(() => undefined);
+    };
+    avisar();
+    const relogio = setInterval(() => {
+      if (document.visibilityState === "visible") avisar();
+    }, 60_000);
+    document.addEventListener("visibilitychange", avisar);
+    return () => {
+      clearInterval(relogio);
+      document.removeEventListener("visibilitychange", avisar);
+    };
+  }, [dentro, slug]);
 
   const encerrar = useCallback(() => {
     void portalLogout(slug).catch(() => undefined);
