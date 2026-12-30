@@ -13,8 +13,6 @@ import {
 } from "@/lib/portal-familia.service";
 import { Aviso, PortalShell, cartao, dataBr } from "../_components/PortalShell";
 
-const VINCULO: Record<string, string> = { CONJUGE: "Cônjuge", SOCIO: "Sócio(a)", FIADOR: "Fiador(a)" };
-
 /** Gravado como "Tipo — descrição"; em "Outros", a descrição é o próprio nome do documento. */
 function nomeDocumento(nome: string) {
   const [tipo, ...resto] = nome.split(" — ");
@@ -129,20 +127,17 @@ export default function PortalDocumentosInformacoesPage() {
           {info.participantes.length > 0 && (
             <section className={cartao}>
               <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Participantes do contrato</h2>
-              <div className="grid gap-x-8 lg:grid-cols-2">
+              <ul className="mt-4 divide-y divide-[var(--p-borda)]">
                 {info.participantes.map((p) => (
-                  <div key={p.id} className="border-t border-[var(--p-borda)] pt-2 lg:border-t-0">
-                    <Dados
-                      itens={[
-                        ["Nome", p.nome],
-                        ["Vínculo", VINCULO[p.classificacao ?? ""] ?? "Participante"],
-                        ["CPF", cpfBr(p.cpf)],
-                        ["Telefone", telefoneBr(p.telefone)],
-                      ]}
-                    />
-                  </div>
+                  <li key={p.id} className="flex flex-wrap items-baseline gap-x-6 gap-y-1 py-3 text-lg text-[var(--p-texto)] xl:grid xl:grid-cols-[minmax(0,1fr)_12.5rem_15rem]">
+                    <span className="w-full font-semibold xl:w-auto">{p.nome}</span>
+                    <span className="whitespace-nowrap"><span className="text-base text-[var(--p-suave)]">CPF</span> {cpfBr(p.cpf)}</span>
+                    {p.telefone && (
+                      <span className="whitespace-nowrap"><span className="text-base text-[var(--p-suave)]">Telefone</span> {telefoneBr(p.telefone)}</span>
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ul>
             </section>
           )}
 

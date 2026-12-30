@@ -13,7 +13,7 @@ function montar() {
         nomeCorreto: null,
         cpf: '11144477735',
         telefone: '5511988879000',
-        participantes: [{ id: 'p', nome: 'Beto', classificacao: 'CONJUGE', cpf: '52998224725', telefone: null }],
+        participantes: [{ id: 'p', nome: 'Beto', cpf: '52998224725', telefone: null }],
         developmentUnits: [
           {
             nome: '34', andar: 3, quartos: 2, areaM2: 43.5, pne: false,

@@ -234,7 +234,7 @@ export type PortalInformacoes = {
     areaM2: number | null;
     pne: boolean;
   }[];
-  participantes: { id: string; nome: string; classificacao: string | null; cpf: string | null; telefone: string | null }[];
+  participantes: { id: string; nome: string; cpf: string | null; telefone: string | null }[];
 };
 
 export type PortalDocumentos = {
