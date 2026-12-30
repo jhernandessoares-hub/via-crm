@@ -129,8 +129,8 @@ export default function PortalDocumentosInformacoesPage() {
               <h2 className="text-2xl font-semibold text-[var(--p-texto)]">Participantes do contrato</h2>
               <ul className="mt-4 divide-y divide-[var(--p-borda)]">
                 {info.participantes.map((p) => (
-                  <li key={p.id} className="flex flex-wrap items-baseline gap-x-6 gap-y-1 py-3 text-lg text-[var(--p-texto)] md:grid md:grid-cols-[2fr_1fr_1fr]">
-                    <span className="w-full font-semibold md:w-auto">{p.nome}</span>
+                  <li key={p.id} className="flex flex-wrap items-baseline gap-x-6 gap-y-1 py-3 text-lg text-[var(--p-texto)] xl:grid xl:grid-cols-[minmax(0,1fr)_12.5rem_15rem]">
+                    <span className="w-full font-semibold xl:w-auto">{p.nome}</span>
                     <span className="whitespace-nowrap"><span className="text-base text-[var(--p-suave)]">CPF</span> {cpfBr(p.cpf)}</span>
                     {p.telefone && (
                       <span className="whitespace-nowrap"><span className="text-base text-[var(--p-suave)]">Telefone</span> {telefoneBr(p.telefone)}</span>
