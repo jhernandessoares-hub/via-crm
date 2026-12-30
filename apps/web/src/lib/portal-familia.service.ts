@@ -258,6 +258,11 @@ export async function portalGravarAvanco(slug: string, id: string, avanco: { vid
   });
 }
 
+/** Portal aberto na tela, para o CRM saber quanto tempo a visita durou. */
+export async function portalAvisarPresenca(slug: string): Promise<void> {
+  await portalFetch(slug, `/pre-ocupacao-portal/presenca`, { method: "POST", keepalive: true });
+}
+
 export async function portalResponderMinicurso(
   slug: string,
   id: string,

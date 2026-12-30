@@ -17,6 +17,8 @@ const MINUTO = 60_000;
 export const SESSAO_MS = 3 * 60 * MINUTO;
 /** Dono da conta vendo o portal como a família. */
 export const VISUALIZACAO_MS = 30 * MINUTO;
+/** O portal avisa a cada minuto; intervalo maior que isto é tela fechada e não conta. */
+const PRESENCA_MAX_MS = 90_000;
 const CODIGO_VALIDADE_MS = 10 * MINUTO;
 const CODIGO_INTERVALO_MS = MINUTO;
 const CODIGO_MAX_TENTATIVAS = 5;
@@ -307,7 +309,55 @@ export class PortalAuthService {
     return { ok: true };
   }
 
+  /** Portal aberto na tela: soma o tempo desde o último aviso. */
+  async presenca(jti: string) {
+    const sessao = await this.prisma.preOcupacaoFamiliaSession.findUnique({
+      where: { jti },
+      select: { ultimaAtividadeEm: true },
+    });
+    if (!sessao) return { ok: true };
+    const agora = new Date();
+    const anterior = sessao.ultimaAtividadeEm;
+    const passou = anterior ? agora.getTime() - anterior.getTime() : 0;
+    // Duas abas avisando juntas: só a primeira soma, porque a condição deixa de valer para a outra
+    await this.prisma.preOcupacaoFamiliaSession.updateMany({
+      where: { jti, ultimaAtividadeEm: anterior },
+      data: {
+        ultimaAtividadeEm: agora,
+        ...(passou > 0 && passou <= PRESENCA_MAX_MS ? { segundosNaTela: { increment: Math.round(passou / 1000) } } : {}),
+      },
+    });
+    return { ok: true };
+  }
+
+  /** Entradas da família no portal, para a ficha dela no CRM. Pedido sem entrada e visita da equipe ficam de fora. */
+  async acessos(tenantId: string, familiaId: string) {
+    const sessoes = await this.prisma.preOcupacaoFamiliaSession.findMany({
+      where: { familiaId, familia: { tenantId }, codigoEnviadoEm: { not: null }, liberadoAte: { not: null } },
+      orderBy: { liberadoAte: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        liberadoAte: true,
+        revokedAt: true,
+        segundosNaTela: true,
+        ultimaAtividadeEm: true,
+        participante: { select: { nome: true } },
+        familia: { select: { lead: { select: { nome: true, nomeCorreto: true } } } },
+      },
+    });
+    return sessoes.map((s) => ({
+      id: s.id,
+      nome: s.participante?.nome || s.familia.lead.nomeCorreto || s.familia.lead.nome,
+      entrouEm: new Date(s.liberadoAte!.getTime() - SESSAO_MS),
+      // Nulo: entrou antes de o tempo começar a ser medido
+      segundosNaTela: s.ultimaAtividadeEm ? s.segundosNaTela : null,
+      abertoAgora: !s.revokedAt && !!s.ultimaAtividadeEm && Date.now() - s.ultimaAtividadeEm.getTime() <= PRESENCA_MAX_MS,
+    }));
+  }
+
   async logout(jti: string) {
+    await this.presenca(jti);
     await this.prisma.preOcupacaoFamiliaSession.updateMany({
       where: { jti, revokedAt: null },
       data: { revokedAt: new Date() },

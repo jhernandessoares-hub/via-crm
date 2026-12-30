@@ -51,6 +51,12 @@ export class PortalController {
   }
 
   @UseGuards(FamiliaAuthGuard)
+  @Post('presenca')
+  presenca(@Request() req: any) {
+    return this.auth.presenca(req.familia.jti);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
   @Get('me')
   me(@Request() req: any) {
     return this.auth.me(req.familia);
