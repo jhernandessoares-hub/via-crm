@@ -21,11 +21,18 @@ export const LIMITE_APRESENTACAO = 10 * 1024 * 1024; // teto do Cloudinary para 
 export const LIMITE_VIDEO = 60 * 1024 * 1024;
 export const LIMITE_SLIDE = 3 * 1024 * 1024;
 export const MAX_SLIDES = 80;
+/** O vídeo é dividido em 20 pedaços de 5%. Igual a PARTES_VIDEO em MaterialMinicurso.tsx, na web. */
+export const PARTES_VIDEO = 20;
 
 type Minicurso = Prisma.PreOcupacaoMinicursoGetPayload<object>;
 const perguntasDe = (m: Minicurso) => m.perguntas as unknown as MinicursoPergunta[];
 const slidesDe = (m: Minicurso) => (m.slides ?? []) as unknown as string[];
 const temMaterial = (m: Minicurso) => !!m.apresentacaoPublicId || !!m.videoUrl || slidesDe(m).length > 0;
+/** Junta o que já estava gravado com o que chegou, sem repetir nem aceitar posição que não existe. */
+const juntarPosicoes = (gravadas: number[] | undefined, novas: unknown, total: number) =>
+  [...new Set([...(gravadas ?? []), ...(Array.isArray(novas) ? novas.slice(0, MAX_SLIDES) : [])])]
+    .filter((n) => Number.isInteger(n) && n >= 0 && n < total)
+    .sort((a, b) => a - b);
 const explicacoesDe = (m: Minicurso) => m.explicacoes as unknown as MinicursoExplicacao[];
 
 /**
@@ -76,6 +83,9 @@ export class MinicursosService {
         abertoEm: progresso.get(f.id)?.abertoEm ?? null,
         apresentacaoVistaEm: progresso.get(f.id)?.apresentacaoVistaEm ?? null,
         concluidoEm: progresso.get(f.id)?.concluidoEm ?? null,
+        videoPercentual: Math.round(((progresso.get(f.id)?.videoPartes.length ?? 0) / PARTES_VIDEO) * 100),
+        slidesVistos: juntarPosicoes(progresso.get(f.id)?.slidesVistos, [], slidesDe(m).length).length,
+        avancoEm: progresso.get(f.id)?.avancoEm ?? null,
         tentativas: tentativas.filter((t) => t.familiaId === f.id),
       })),
     };
@@ -264,6 +274,24 @@ export class MinicursosService {
     const m = await this.publicadoOuErro(tenantId, familiaId, id);
     if (!temMaterial(m)) throw new BadRequestException('Esta apresentação não tem vídeo nem slides.');
     await this.marcarVisto(m, familiaId);
+    return { ok: true };
+  }
+
+  /** Até onde a família chegou. Só soma: ver de novo ou em outro aparelho nunca diminui. */
+  async avancoDaFamilia(tenantId: string, familiaId: string, id: string, body: { video?: unknown; slides?: unknown }) {
+    const m = await this.publicadoOuErro(tenantId, familiaId, id);
+    const atual = m.progressos[0];
+    const agora = new Date();
+    const dados = {
+      videoPartes: juntarPosicoes(atual?.videoPartes, body?.video, m.videoUrl ? PARTES_VIDEO : 0),
+      slidesVistos: juntarPosicoes(atual?.slidesVistos, body?.slides, slidesDe(m).length),
+      avancoEm: agora,
+    };
+    await this.prisma.preOcupacaoMinicursoProgresso.upsert({
+      where: { minicursoId_familiaId: { minicursoId: id, familiaId } },
+      create: { minicursoId: id, familiaId, abertoEm: agora, ...dados },
+      update: dados,
+    });
     return { ok: true };
   }
 

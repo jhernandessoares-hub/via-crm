@@ -82,6 +82,12 @@ export class PortalController {
   }
 
   @UseGuards(FamiliaAuthGuard)
+  @Post('minicursos/:id/avanco')
+  avancoMinicurso(@Request() req: any, @Param('id') id: string, @Body() body: { video?: unknown; slides?: unknown }) {
+    return this.minicursos.avancoDaFamilia(req.familia.tenantId, req.familia.familiaId, id, body);
+  }
+
+  @UseGuards(FamiliaAuthGuard)
   @Post('minicursos/:id/respostas')
   responderMinicurso(@Request() req: any, @Param('id') id: string, @Body('respostas') respostas: unknown) {
     return this.minicursos.responderDaFamilia(req.familia.tenantId, req.familia.familiaId, id, respostas);

@@ -249,6 +249,15 @@ export async function portalMarcarVisto(slug: string, id: string): Promise<void>
   await portalFetch(slug, `/pre-ocupacao-portal/minicursos/${id}/visto`, { method: "POST" });
 }
 
+/** Até onde a família chegou no vídeo e nos slides. `keepalive`: chega mesmo se a aba estiver fechando. */
+export async function portalGravarAvanco(slug: string, id: string, avanco: { video: number[]; slides: number[] }): Promise<void> {
+  await portalFetch(slug, `/pre-ocupacao-portal/minicursos/${id}/avanco`, {
+    method: "POST",
+    body: JSON.stringify(avanco),
+    keepalive: true,
+  });
+}
+
 export async function portalResponderMinicurso(
   slug: string,
   id: string,

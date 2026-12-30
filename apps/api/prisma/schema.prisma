@@ -2241,6 +2241,11 @@ model PreOcupacaoMinicursoProgresso {
   abertoEm            DateTime?
   apresentacaoVistaEm DateTime?
   concluidoEm         DateTime?
+  /// Pedaços do vídeo realmente tocados (0 a 19, cada um vale 5%). Pular para o fim não conta.
+  videoPartes         Int[]     @default([])
+  /// Posição (desde 0) de cada slide que ficou na tela.
+  slidesVistos        Int[]     @default([])
+  avancoEm            DateTime?
 
   minicurso PreOcupacaoMinicurso @relation(fields: [minicursoId], references: [id], onDelete: Restrict)
   familia   PreOcupacaoFamilia   @relation(fields: [familiaId], references: [id], onDelete: Restrict)

@@ -5,12 +5,15 @@ import { useParams } from "next/navigation";
 import {
   PortalMinicurso,
   PortalMinicursoResultado,
+  emVisualizacao,
   portalAbrirArquivo,
   portalAbrirMinicurso,
+  portalGravarAvanco,
   portalMarcarVisto,
   portalResponderMinicurso,
 } from "@/lib/portal-familia.service";
 import { Aviso, PortalShell, botaoCheio, botaoContorno, cartao, dataBr } from "../../_components/PortalShell";
+import { useAvanco } from "../../_components/useAvanco";
 import { MaterialMinicurso } from "../../_components/MaterialMinicurso";
 import { SeloMinicurso } from "../../_components/SeloMinicurso";
 
@@ -24,6 +27,7 @@ export default function PortalMinicursoPage() {
   const vistoGravado = useRef(false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const { anotar, gravar: gravarAvanco } = useAvanco((a) => portalGravarAvanco(slug, id, a), !emVisualizacao(slug));
   const fim = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,6 +81,7 @@ export default function PortalMinicursoPage() {
   const responder = () =>
     executar(async () => {
       await gravarVisto();
+      void gravarAvanco();
       setResultado(await portalResponderMinicurso(slug, id, respostas));
     });
   const situacao = (perguntaId: string) => resultado?.resultado.find((r) => r.perguntaId === perguntaId);
@@ -104,7 +109,7 @@ export default function PortalMinicursoPage() {
                   <p className="mt-1 text-base text-[var(--p-suave)]">Escolha: assistir ao vídeo ou passar os slides no seu ritmo.</p>
                 )}
               </div>
-              <MaterialMinicurso videoUrl={curso.videoUrl} slides={curso.slides} onVisto={aoVer} />
+              <MaterialMinicurso videoUrl={curso.videoUrl} slides={curso.slides} onVisto={aoVer} onAvanco={anotar} />
               {curso.temApresentacao && (
                 <button onClick={abrirApresentacao} disabled={ocupado} className={botaoContorno}>Abrir a apresentação em PDF</button>
               )}
