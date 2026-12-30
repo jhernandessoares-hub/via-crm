@@ -68,7 +68,7 @@ export class PortalInscritoService {
         cpf: true,
         telefone: true,
         participantes: {
-          select: { id: true, nome: true, classificacao: true, cpf: true, telefone: true },
+          select: { id: true, nome: true, cpf: true, telefone: true },
           orderBy: { sortOrder: 'asc' },
         },
         developmentUnits: {
@@ -103,7 +103,6 @@ export class PortalInscritoService {
       participantes: lead.participantes.map((p) => ({
         id: p.id,
         nome: p.nome,
-        classificacao: p.classificacao,
         cpf: p.cpf,
         telefone: p.telefone,
       })),
